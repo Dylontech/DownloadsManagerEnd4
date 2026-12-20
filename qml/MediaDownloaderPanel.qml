@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 // ============================================================================
 // MediaDownloaderPanel — Panel completo (modo sidebar)
 // ============================================================================
@@ -8,6 +10,7 @@
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import Quickshell
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -17,43 +20,20 @@ import qs.modules.ii.mediaDownloader
 Item {
     id: root
 
-    // ─── IPC ──────────────────────────────────────────────────────────────
-    //
-    // El backend es un singleton compartido (MediaDownloaderIPC), no una
-    // instancia por UI: así el panel y el widget del sidebar hablan con el
-    // mismo demonio y ven la misma cola. `ipc` es un alias para no tener que
-    // reescribir todas las llamadas.
-
     readonly property var ipc: MediaDownloaderIPC
+    property bool showCloseButton: false
+    signal closeRequested()
+
+    Component.onCompleted: {
+        if (root.ipc.backendReady) root.loadConfig();
+    }
 
     Connections {
         target: MediaDownloaderIPC
-
         function onBackendReadyChanged() {
-            // Las listas de activas e historial se refrescan solas (también en
-            // cada reconexión); aquí solo queda la configuración.
-            if (MediaDownloaderIPC.backendReady) {
-                root.loadConfig();
-            }
+            if (MediaDownloaderIPC.backendReady) root.loadConfig();
         }
     }
-
-    // ─── Estado ───────────────────────────────────────────────────────────
-
-    // El estado de descargas activas e historial vive en MediaActiveList y
-    // MediaHistoryList, que consultan al demonio y se refrescan solos.
-    property var currentMediaInfo: null
-    property var currentFormats: []
-
-    property bool loading: false
-    property string lastError: ""
-    property string lastUrl: ""
-    property string currentTab: "download"
-
-    property int sidebarPadding: 10
-
-    // Aquí ya no hay temporizador de reintento: la reconexión con el demonio la
-    // gestiona MediaDownloaderIPC, que no se destruye con este panel.
 
     // ─── Config ───────────────────────────────────────────────────────────
 
@@ -64,191 +44,70 @@ Item {
     property string cookiesFromBrowser: ""
     property string cookiesFile: ""
 
-    // ─── Keys ─────────────────────────────────────────────────────────────
-
-    Keys.onPressed: (event) => {
-        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !urlInput.fieldFocused) {
-            // Enter fuera del campo: descargar si ya hay enlace analizado
-            event.accepted = true;
-            if (root.currentMediaInfo !== null) root.startDownload();
-            else if (urlInput.url.length > 0) urlInput.submitCurrent();
-        }
-    }
-
-    // ─── Layout principal ─────────────────────────────────────────────────
-
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: sidebarPadding
-        spacing: sidebarPadding
-
-        // ─── Header ───────────────────────────────────────────────────────
+        anchors.margins: 16
+        spacing: 12
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: 8
+            spacing: 10
 
-            MaterialSymbol {
-                text: "download"
-                iconSize: 24
-                color: Appearance.colors.colOnLayer0
+            Rectangle {
+                Layout.preferredWidth: 36
+                Layout.preferredHeight: 36
+                radius: Appearance.rounding.small
+                color: Appearance.colors.colPrimaryContainer
+                MaterialSymbol {
+                    anchors.centerIn: parent
+                    text: "download"
+                    iconSize: 22
+                    color: Appearance.colors.colOnPrimaryContainer
+                }
             }
 
             StyledText {
+                Layout.fillWidth: true
                 text: Translation.tr("Media Download Center")
                 font.pixelSize: Appearance.font.pixelSize.large
-                font.weight: Font.Medium
+                font.weight: Font.DemiBold
                 color: Appearance.colors.colOnLayer0
-                Layout.fillWidth: true
+                elide: Text.ElideRight
             }
-        }
 
-        // ─── URL Input Bar ────────────────────────────────────────────────
-
-        UrlInput {
-            id: urlInput
-            Layout.fillWidth: true
-            detecting: root.loading
-
-            onSubmit: (url) => {
-                root.submitUrl(url);
-            }
-        }
-
-        // ─── Loading / Error ──────────────────────────────────────────────
-
-        MaterialLoadingIndicator {
-            Layout.alignment: Qt.AlignHCenter
-            visible: root.loading
-        }
-
-        StyledText {
-            Layout.alignment: Qt.AlignHCenter
-            text: Translation.tr("Analyzing link...")
-            font.pixelSize: Appearance.font.pixelSize.small
-            color: Appearance.colors.colOnLayer0
-            opacity: 0.7
-            visible: root.loading
-        }
-
-        ErrorBanner {
-            message: root.lastError
-            hint: root.errorHint(root.lastError)
-        }
-
-        // ─── Preview + formato (zona desplazable y acotada) ───────────────
-
-        Flickable {
-            id: mediaScroll
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.preferredHeight: mediaForm.implicitHeight
-            Layout.minimumHeight: 80
-            Layout.maximumHeight: Math.max(80, Math.min(mediaForm.implicitHeight, root.height * 0.55))
-            visible: root.currentMediaInfo !== null
-            contentHeight: mediaForm.implicitHeight
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            interactive: contentHeight > height
-
-            ScrollBar.vertical: StyledScrollBar {}
-
-            ColumnLayout {
-                id: mediaForm
-                width: mediaScroll.width
-                spacing: 8
-
-                MediaPreview {
-                    id: mediaPreview
-                    Layout.fillWidth: true
-                    mediaInfo: root.currentMediaInfo
-                    loading: root.loading
-                }
-
-                FormatSelector {
-                    id: formatSelector
-                    Layout.fillWidth: true
-                    formats: root.currentFormats
-                }
-            }
-        }
-
-        // ─── Download (siempre visible, fuera de la zona desplazable) ─────
-
-        RippleButton {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 38
-            buttonRadius: Appearance.rounding.normal
-            buttonColor: Appearance.colors.colPrimary
-            enabled: !root.loading
-            visible: root.currentMediaInfo !== null
-
-            RowLayout {
-                anchors.centerIn: parent
-                spacing: 6
-
+            RippleButton {
+                visible: root.showCloseButton
+                Layout.preferredWidth: 34
+                Layout.preferredHeight: 34
+                buttonRadius: height / 2
+                colBackground: Appearance.colors.colLayer1
+                Accessible.name: Translation.tr("Close")
+                onClicked: root.closeRequested()
                 MaterialSymbol {
-                    text: "download"
-                    iconSize: 18
-                    color: "#FFF"
+                    anchors.centerIn: parent
+                    text: "close"
+                    iconSize: 19
+                    color: Appearance.colors.colOnSurfaceVariant
                 }
-
-                StyledText {
-                    text: Translation.tr("Download")
-                    font.weight: Font.Medium
-                    color: "#FFF"
-                }
-            }
-
-            onClicked: {
-                root.startDownload();
             }
         }
 
-        // ─── Tab Bar ──────────────────────────────────────────────────────
-
-        Flickable {
-            id: tabScroll
+        DownloadForm {
+            id: form
             Layout.fillWidth: true
-            Layout.preferredHeight: tabBar.implicitHeight
-            contentWidth: tabBar.width
-            contentHeight: height
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            flickableDirection: Flickable.HorizontalFlick
-            interactive: contentWidth > width
+            onDownloadStarted: {
+                if (tabBar.currentIndex === 0) activeList.refresh();
+                else tabBar.currentIndex = 0;
+            }
+        }
 
-            SecondaryTabBar {
-                id: tabBar
-                // TabBar reparte su ancho disponible a partes iguales entre
-                // los tabs. Dales ancho propio para que las etiquetas largas
-                // no se dibujen encima de las siguientes.
-                width: Math.max(tabScroll.width, 544)
-                height: implicitHeight
-                currentIndex: ["download", "history", "favorites", "config", "logs"].indexOf(root.currentTab)
-
-                Repeater {
-                    model: [
-                        { icon: "downloading", name: Translation.tr("Active") },
-                        { icon: "history", name: Translation.tr("History") },
-                        { icon: "favorite", name: Translation.tr("Favorites") },
-                        { icon: "settings", name: Translation.tr("Config") },
-                        { icon: "bug_report", name: Translation.tr("Logs") },
-                    ]
-
-                    delegate: SecondaryTabButton {
-                        width: Math.max(88, modelData.name.length * 7 + 44)
-                        buttonIcon: modelData.icon
-                        buttonText: modelData.name
-                        onClicked: {
-                            const tabs = ["download", "history", "favorites", "config", "logs"];
-                            root.currentTab = tabs[index];
-                            if (tabs[index] === "favorites") favoritesList.refresh();
-                            if (tabs[index] === "history") historyList.refresh();
-                            if (tabs[index] === "download") activeList.refresh();
-                        }
-                    }
-                }
+        DownloadTabs {
+            id: tabBar
+            activeCount: activeList.count
+            onCurrentIndexChanged: {
+                if (currentIndex === 0) activeList.refresh();
+                if (currentIndex === 1) historyList.refresh();
+                if (currentIndex === 2) favoritesList.refresh();
             }
         }
 
@@ -273,6 +132,7 @@ Item {
                         id: activeList
                         anchors.fill: parent
                         anchors.margins: 8
+                        emptyHint: form.idle ? Translation.tr("Paste a link to start downloading") : ""
                     }
                 }
 
@@ -326,7 +186,7 @@ Item {
                                     Layout.fillWidth: true
                                     text: root.defaultPath
                                     onEditingFinished: {
-                                        ipc.setConfig("default_download_path", text);
+                                        root.ipc.setConfig("default_download_path", text);
                                     }
                                 }
 
@@ -348,7 +208,7 @@ Item {
                                         to: 10
                                         value: root.maxConcurrent
                                         onValueModified: {
-                                            ipc.setConfig("max_concurrent_downloads", String(value));
+                                            root.ipc.setConfig("max_concurrent_downloads", String(value));
                                         }
                                     }
                                 }
@@ -358,7 +218,9 @@ Item {
                                     text: Translation.tr("Auto-download thumbnails")
                                     checked: root.autoThumbnail
                                     onCheckedChanged: {
-                                        ipc.setConfig("auto_download_thumbnail", checked ? "true" : "false");
+                                        if (checked === root.autoThumbnail) return;
+                                        root.autoThumbnail = checked;
+                                        root.ipc.setConfig("auto_download_thumbnail", checked ? "true" : "false");
                                     }
                                 }
 
@@ -367,7 +229,9 @@ Item {
                                     text: Translation.tr("Auto-download subtitles")
                                     checked: root.autoSubtitles
                                     onCheckedChanged: {
-                                        ipc.setConfig("auto_download_subtitles", checked ? "true" : "false");
+                                        if (checked === root.autoSubtitles) return;
+                                        root.autoSubtitles = checked;
+                                        root.ipc.setConfig("auto_download_subtitles", checked ? "true" : "false");
                                     }
                                 }
                             }
@@ -379,9 +243,9 @@ Item {
                                 StyledText {
                                     Layout.fillWidth: true
                                     text: Translation.tr("Some services ask for a logged-in session. Import the cookies from your browser.")
-                                    font.pixelSize: 10
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
                                     color: Appearance.colors.colOnLayer0
-                                    opacity: 0.6
+                                    opacity: 0.85
                                     wrapMode: Text.WordWrap
                                 }
 
@@ -414,8 +278,8 @@ Item {
                                         // El archivo y el navegador son excluyentes
                                         root.cookiesFile = "";
                                         cookiesPathField.text = "";
-                                        ipc.setConfig("cookies_file", "");
-                                        ipc.setConfig("cookies_from_browser", browser);
+                                        root.ipc.setConfig("cookies_file", "");
+                                        root.ipc.setConfig("cookies_from_browser", browser);
                                     }
                                 }
 
@@ -426,7 +290,7 @@ Item {
                                     text: root.cookiesFile
                                     onEditingFinished: {
                                         root.cookiesFile = text;
-                                        ipc.setConfig("cookies_file", text);
+                                        root.ipc.setConfig("cookies_file", text);
                                     }
                                 }
                             }
@@ -458,41 +322,41 @@ Item {
                             RippleButton {
                                 buttonRadius: Appearance.rounding.small
                                 buttonColor: Appearance.colors.colLayer2
-                                implicitWidth: 60
-                                implicitHeight: 24
+                                implicitWidth: 68
+                                implicitHeight: 32
 
                                 StyledText {
                                     anchors.centerIn: parent
                                     text: Translation.tr("Copy")
-                                    font.pixelSize: 10
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
                                     color: Appearance.colors.colOnLayer0
                                 }
 
                                 onClicked: {
                                     const texts = [];
-                                    for (const entry of ipc.logBuffer) {
+                                    for (const entry of root.ipc.logBuffer) {
                                         texts.push(entry.time + " " + entry.message);
                                     }
                                     Quickshell.clipboardText = texts.join("\n");
-                                    ipc.addLog("Logs copied to clipboard", "ok");
+                                    root.ipc.addLog("Logs copied to clipboard", "ok");
                                 }
                             }
 
                             RippleButton {
                                 buttonRadius: Appearance.rounding.small
                                 buttonColor: Appearance.colors.colLayer2
-                                implicitWidth: 60
-                                implicitHeight: 24
+                                implicitWidth: 68
+                                implicitHeight: 32
 
                                 StyledText {
                                     anchors.centerIn: parent
                                     text: Translation.tr("Clear")
-                                    font.pixelSize: 10
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
                                     color: Appearance.colors.colOnLayer0
                                 }
 
                                 onClicked: {
-                                    ipc.logBuffer = [];
+                                    root.ipc.logBuffer = [];
                                 }
                             }
                         }
@@ -503,47 +367,42 @@ Item {
                             spacing: 1
                             clip: true
 
-                            model: ipc.logBuffer
-                            delegate: Rectangle {
+                            model: root.ipc.logBuffer
+                            delegate: RowLayout {
+                                id: logRow
+                                required property var modelData
                                 width: ListView.view.width
-                                height: 18
-                                color: modelData.type === "error" ? "#3D0000" :
-                                        modelData.type === "warn" ? "#3D3D00" :
-                                        modelData.type === "ok" ? "#003D00" :
-                                        "transparent"
+                                spacing: 8
 
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.margins: 4
-                                    spacing: 6
+                                StyledText {
+                                    Layout.alignment: Qt.AlignTop
+                                    Layout.topMargin: 4
+                                    text: logRow.modelData.time
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    color: Appearance.colors.colOnSurfaceVariant
+                                    font.family: "monospace"
+                                }
 
-                                    StyledText {
-                                        text: modelData.time
-                                        font.pixelSize: 9
-                                        color: Appearance.colors.colOnLayer0
-                                        opacity: 0.5
-                                        font.family: "monospace"
-                                    }
-
-                                    StyledText {
-                                        Layout.fillWidth: true
-                                        text: modelData.message
-                                        font.pixelSize: 10
-                                        color: modelData.type === "error" ? "#FF6B6B" :
-                                               modelData.type === "warn" ? "#FFD93D" :
-                                               modelData.type === "ok" ? "#6BCB77" :
-                                               Appearance.colors.colOnLayer0
-                                        font.family: "monospace"
-                                        elide: Text.ElideRight
-                                    }
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    topPadding: 4
+                                    bottomPadding: 4
+                                    text: logRow.modelData.message
+                                    textFormat: Text.PlainText
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    color: logRow.modelData.type === "error" ? Appearance.colors.colError
+                                         : logRow.modelData.type === "ok" ? Appearance.colors.colPrimary
+                                         : logRow.modelData.type === "warn" ? Appearance.colors.colTertiary
+                                         : Appearance.colors.colOnLayer0
+                                    font.family: "monospace"
+                                    wrapMode: Text.Wrap
                                 }
                             }
 
-                            StyledText {
-                                anchors.centerIn: parent
-                                text: Translation.tr("No logs yet")
-                                color: Appearance.colors.colOnLayer0
-                                opacity: 0.3
+                            DownloadEmptyState {
+                                anchors.fill: parent
+                                icon: "receipt_long"
+                                title: Translation.tr("No logs yet")
                                 visible: parent.count === 0
                             }
                         }
@@ -555,89 +414,8 @@ Item {
 
     // ─── Funciones ────────────────────────────────────────────────────────
 
-    /**
-     * Enter en el campo: si el enlace ya está analizado se descarga; si no,
-     * se analiza primero.
-     */
-    function submitUrl(url) {
-        if (root.currentMediaInfo !== null && url === root.lastUrl) {
-            root.startDownload();
-        } else {
-            root.analyzeUrl(url);
-        }
-    }
-
-    /**
-     * Pista adicional para los errores de servicios con verificación anti-bot.
-     */
-    function errorHint(message) {
-        const text = String(message ?? "").toLowerCase();
-        if (text.includes("not a bot") || text.includes("cookies") || text.includes("sign in")) {
-            return Translation.tr("Tip: import cookies from your browser in the Config tab.");
-        }
-        return "";
-    }
-
-    function analyzeUrl(url) {
-        if (!ipc.backendReady) {
-            root.lastError = Translation.tr("Backend not ready");
-            return;
-        }
-
-        root.lastError = "";
-        root.loading = true;
-        root.currentMediaInfo = null;
-        root.lastUrl = url;
-
-        ipc.getMediaInfo(url)
-            .then((info) => {
-                if (!info) {
-                    root.lastError = Translation.tr("The link returned no information");
-                    root.loading = false;
-                    return;
-                }
-                root.currentMediaInfo = info;
-                root.currentFormats = info.formats ?? [];
-                root.loading = false;
-            })
-            .catch((err) => {
-                root.lastError = err.message;
-                root.loading = false;
-            });
-    }
-
-    function startDownload() {
-        if (!root.currentMediaInfo) return;
-
-        const params = {
-            url: root.lastUrl,
-            format: formatSelector.selectedFormat,
-            quality: formatSelector.selectedQuality,
-            extractAudio: formatSelector.extractAudio,
-            downloadThumbnail: root.autoThumbnail,
-            embedThumbnail: true,
-            embedMetadata: true,
-        };
-
-        if (formatSelector.selectedQuality === "custom" && formatSelector.customFormat.length > 0) {
-            params.customFormat = formatSelector.customFormat;
-        }
-
-        ipc.startDownload(params)
-            .then((result) => {
-                // El estado lo mantiene MediaActiveList: solo hay que pedirle que
-                // vuelva a consultar la cola del demonio.
-                activeList.refresh();
-                root.currentMediaInfo = null;
-                urlInput.clear();
-            })
-            .catch((err) => {
-                root.lastError = err.message;
-            });
-    }
-
     function loadConfig() {
-        ipc.getConfig()
+        root.ipc.getConfig()
             .then((config) => {
                 if (config) {
                     root.defaultPath = config.defaultDownloadPath || root.defaultPath;
@@ -682,60 +460,4 @@ Item {
             }
         }
     }
-
-    // ─── Componente interno: aviso de error ───────────────────────────────
-
-    component ErrorBanner: Rectangle {
-        id: banner
-        property string message: ""
-        property string hint: ""
-
-        Layout.fillWidth: true
-        implicitHeight: content.implicitHeight + 16
-        radius: Appearance.rounding.small
-        color: "#26FF5252"
-        border.width: 1
-        border.color: "#66FF5252"
-        visible: banner.message.length > 0
-
-        RowLayout {
-            id: content
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.margins: 8
-            spacing: 8
-
-            MaterialSymbol {
-                Layout.alignment: Qt.AlignTop
-                text: "error"
-                iconSize: 18
-                color: "#FF6B6B"
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 2
-
-                StyledText {
-                    Layout.fillWidth: true
-                    text: banner.message
-                    color: "#FF8A8A"
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    wrapMode: Text.WordWrap
-                }
-
-                StyledText {
-                    Layout.fillWidth: true
-                    text: banner.hint
-                    visible: banner.hint.length > 0
-                    color: "#FFC9C9"
-                    font.pixelSize: 10
-                    wrapMode: Text.WordWrap
-                    opacity: 0.9
-                }
-            }
-        }
-    }
-
 }

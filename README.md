@@ -225,7 +225,7 @@ touch ~/.config/quickshell/ii/shell.qml
 ### Interfaz básica
 
 1. **Abre el panel** desde el botón en la barra lateral o con el atajo global
-2. **Pega un enlace** en el campo de URL (YouTube, Twitch, TikTok…)
+2. **Pega un enlace** en el campo de URL y pulsa la flecha o `Enter` para analizarlo
 3. **Selecciona formato y calidad** en los menús desplegables
 4. **Descarga** — el archivo se guarda en `~/Descargas/MediaDownloadCenter`
 
@@ -233,11 +233,11 @@ touch ~/.config/quickshell/ii/shell.qml
 
 | Pestaña | Función |
 |---------|---------|
-| **Activo** | Descargas en progreso, pausadas y en cola |
+| **Cola** | Descargas en progreso, pausadas y en cola |
 | **Historial** | Todas las descargas completadas, con buscador |
 | **Favoritos** | Descargas marcadas como favoritas |
-| **Config** | Ruta de destino, concurrencia, miniaturas, subtítulos y cookies (anti‑bot) |
-| **Logs** | Registros de depuración y errores |
+| **Ajustes** | Ruta de destino, concurrencia, miniaturas, subtítulos y cookies (anti‑bot) |
+| **Registros** | Mensajes de conexión y errores |
 
 ### Atajos
 
@@ -262,7 +262,7 @@ qs -c ii ipc call mediaDownloader toggle
 
 | Modo | Dónde vive | Para qué sirve |
 |------|-----------|----------------|
-| **Pestaña** | `BottomWidgetGroup` del sidebar | Tres vistas conmutables: **Descargar** (enlace → preview → formato), **Activas** (cola en vivo con pausa/cancelar) e **Historial** (completadas, buscador y favoritos) |
+| **Pestaña** | `BottomWidgetGroup` del sidebar | Tres vistas conmutables: **Descargar** (enlace → preview → formato), **Cola** (cola en vivo con pausa/cancelar) e **Historial** (completadas, buscador y favoritos) |
 | **Panel** | Barra lateral derecha | Panel completo con historial, favoritos, configuración y logs |
 | **Flotante** | `PanelWindow` independiente | Ventana suelta que se abre/cierra con el atajo global |
 
@@ -369,7 +369,7 @@ es de **75 s** para que el backend (45 s) tenga tiempo de devolver el **motivo
 real** en lugar de un timeout genérico.
 
 Si el error real es *«Sign in to confirm you're not a bot»* o similar, el
-servicio exige sesión iniciada: activa cookies en **Config → Cookies (anti‑bot)**
+servicio exige sesión iniciada: activa cookies en **Ajustes → Cookies (anti‑bot)**
 eligiendo tu navegador (Firefox, Chrome, Chromium, Brave…), o indica la ruta a
 un `cookies.txt`. Ver el bloque siguiente.
 
@@ -383,7 +383,7 @@ un `cookies.txt`. Ver el bloque siguiente.
 YouTube bloquea las descargas anónimas desde algunas IP con
 `Sign in to confirm you're not a bot`. yt‑dlp usa tus cookies del navegador:
 
-1. Abre el panel → pestaña **Config** → sección **Cookies (anti‑bot)**.
+1. Abre el panel → pestaña **Ajustes** → sección **Cookies (anti‑bot)**.
 2. Elige el navegador donde tienes la sesión iniciada (por ejemplo `Chrome` o
    `Firefox`) o escribe la ruta a un `cookies.txt` exportado.
 3. Repite el análisis del enlace.
@@ -431,7 +431,7 @@ Los logs de QuickShell están en `/run/user/$UID/quickshell/by-id/<id>/log.log`.
 
 <br>
 
-Revisa la pestaña **Logs** del panel o ejecuta el backend en primer plano:
+Revisa la pestaña **Registros** del panel o ejecuta el backend en primer plano:
 
 ```bash
 cd ~/Proyectos/DownLoadsManagerEnd4
@@ -580,6 +580,9 @@ node dist/index.js --daemon --socket "${XDG_RUNTIME_DIR}/media-download-center.s
 │   ├── MediaDownloaderWidget.qml  # Vista de pestaña
 │   ├── MediaDownloaderPanel.qml   # Vista de panel lateral
 │   ├── MediaDownloaderFloating.qml# Ventana flotante
+│   ├── DownloadTabs.qml           # Navegación de ambas vistas
+│   ├── DownloadForm.qml           # Análisis, errores e inicio de descarga
+│   ├── DownloadEmptyState.qml     # Indicaciones cuando no hay contenido
 │   ├── MediaActiveList.qml        # Cola activa (compartida)
 │   ├── MediaHistoryList.qml       # Historial/favoritos (compartida)
 │   ├── DownloadProgressCard.qml   # Tarjeta de progreso

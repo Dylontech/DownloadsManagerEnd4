@@ -3,10 +3,8 @@
 // ============================================================================
 
 import qs.services
-import qs.modules.common
 import qs.modules.common.widgets
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
 Item {
@@ -107,7 +105,7 @@ Item {
         MaterialTextField {
             Layout.fillWidth: true
             placeholderText: Translation.tr("Custom yt-dlp format (e.g. bestvideo[height<=1080]+bestaudio)")
-            visible: root.selectedQuality === "custom"
+            visible: !root.extractAudio && root.selectedQuality === "custom"
             onTextChanged: {
                 root.customFormat = text;
             }

@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 // ============================================================================
 // MediaActiveList — Manejador de descargas activas (compartido)
 // ============================================================================
@@ -11,11 +13,7 @@
 // ============================================================================
 
 import qs.services
-import qs.modules.common
-import qs.modules.common.widgets
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
 
 import qs.modules.ii.mediaDownloader
 
@@ -26,7 +24,9 @@ Item {
     property var activeTaskIds: []
     readonly property int count: root.activeTaskIds.length
 
-    property string emptyText: Translation.tr("No active downloads")
+    property string emptyHint: ""
+
+    Component.onCompleted: root.refresh()
 
     /** Vuelve a pedir la lista de descargas al demonio. */
     function refresh() {
@@ -74,6 +74,9 @@ Item {
         if (task) {
             task.status = status;
             root.activeTasks = Object.assign({}, root.activeTasks);
+        } else {
+            // La otra ventana pudo iniciar esta descarga.
+            root.refresh();
         }
     }
 
@@ -106,6 +109,7 @@ Item {
 
         model: root.activeTaskIds
         delegate: DownloadProgressCard {
+            required property string modelData
             width: ListView.view.width
             task: root.activeTasks[modelData]
 
@@ -114,13 +118,13 @@ Item {
             onResumeClicked: (taskId) => { MediaDownloaderIPC.resumeDownload(taskId); }
             onRemoveClicked: (taskId) => { MediaDownloaderIPC.removeDownload(taskId); }
         }
+    }
 
-        StyledText {
-            anchors.centerIn: parent
-            text: root.emptyText
-            color: Appearance.colors.colOnLayer0
-            opacity: 0.4
-            visible: parent.count === 0
-        }
+    DownloadEmptyState {
+        anchors.fill: parent
+        visible: root.count === 0
+        icon: "downloading"
+        title: Translation.tr("No active downloads")
+        hint: root.emptyHint
     }
 }

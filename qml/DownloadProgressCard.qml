@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 // ============================================================================
 // DownloadProgressCard — Card individual de progreso de descarga
 // ============================================================================
@@ -6,7 +8,6 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
 Item {
@@ -34,7 +35,7 @@ Item {
         radius: Appearance.rounding.normal
         color: Appearance.colors.colLayer1
         border.width: 1
-        border.color: root.borderColor()
+        border.color: Appearance.colors.colOutlineVariant
 
         ColumnLayout {
             id: cardContent
@@ -50,9 +51,8 @@ Item {
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: root.task?.mediaInfo?.title
-                          ?? root.task?.options?.url?.substring(0, 50) + "..."
-                          ?? Translation.tr("Unknown")
+                    text: root.task?.mediaInfo?.title || root.task?.options?.url || Translation.tr("Unknown")
+                    textFormat: Text.PlainText
                     font.pixelSize: Appearance.font.pixelSize.normal
                     font.weight: Font.Medium
                     color: Appearance.colors.colOnLayer0
@@ -91,8 +91,8 @@ Item {
                     Rectangle {
                         height: parent.height
                         radius: parent.radius
-                        color: root.progressColor()
-                        width: parent.width * (root.task?.progress?.percent ?? 0) / 100
+                        color: root.task?.status === "paused" ? Appearance.colors.colTertiary : Appearance.colors.colPrimary
+                        width: parent.width * Math.min(100, Math.max(0, root.task?.progress?.percent ?? 0)) / 100
 
                         Behavior on width {
                             NumberAnimation { duration: 300; easing.type: Easing.OutCubic }
@@ -103,7 +103,7 @@ Item {
                 StyledText {
                     Layout.alignment: Qt.AlignVCenter
                     text: `${Math.round(root.task?.progress?.percent ?? 0)}%`
-                    font.pixelSize: 10
+                    font.pixelSize: Appearance.font.pixelSize.smaller
                     font.family: "monospace"
                     color: Appearance.colors.colOnLayer0
                     opacity: 0.7
@@ -129,6 +129,7 @@ Item {
 
                 StatItem {
                     statIcon: "storage"
+                    Layout.fillWidth: true
                     label: root.task?.progress?.downloadedFormatted ?? ""
                     suffix: root.task?.progress?.totalFormatted ? ` / ${root.task.progress.totalFormatted}` : ""
                 }
@@ -140,7 +141,7 @@ Item {
                 Layout.fillWidth: true
                 text: root.task?.error ?? ""
                 font.pixelSize: Appearance.font.pixelSize.small
-                color: "#FF5252"
+                color: Appearance.colors.colError
                 visible: root.task?.status === "failed" && (root.task?.error ?? "").length > 0
                 wrapMode: Text.WordWrap
             }
@@ -168,7 +169,7 @@ Item {
 
                 ActionButton {
                     buttonIcon: "close"
-                    buttonIconColor: "#FF5252"
+                    buttonIconColor: Appearance.colors.colError
                     tooltipText: root.task?.status === "running" || root.task?.status === "paused"
                         ? Translation.tr("Cancel")
                         : Translation.tr("Remove")
@@ -185,25 +186,6 @@ Item {
     }
 
     // ─── Helpers ──────────────────────────────────────────────────────────
-
-    function borderColor() {
-        switch (root.task?.status) {
-            case "running": return "#4CAF50";
-            case "paused": return "#FFC107";
-            case "completed": return "#4CAF50";
-            case "failed": return "#FF5252";
-            case "cancelled": return "#9E9E9E";
-            default: return "transparent";
-        }
-    }
-
-    function progressColor() {
-        switch (root.task?.status) {
-            case "running": return "#4CAF50";
-            case "paused": return "#FFC107";
-            default: return Appearance.colors.colPrimary;
-        }
-    }
 
     function formatInfo() {
         if (!root.task) return "";
@@ -234,19 +216,20 @@ Item {
     // ─── Componentes internos ──────────────────────────────────────────────
 
     component StatusBadge: Rectangle {
+        id: badge
         property string badgeStatus: "queued"
-        height: 20
+        implicitWidth: statusText.implicitWidth + 16
+        implicitHeight: statusText.implicitHeight + 6
         radius: height / 2
-        color: root.borderColor()
-        opacity: 0.2
+        color: Appearance.colors.colSecondaryContainer
 
         StyledText {
+            id: statusText
             anchors.centerIn: parent
-            anchors.margins: 8
-            text: root.statusLabel(badgeStatus)
-            font.pixelSize: 10
+            text: root.statusLabel(badge.badgeStatus)
+            font.pixelSize: Appearance.font.pixelSize.smaller
             font.weight: Font.Medium
-            color: root.borderColor()
+            color: Appearance.colors.colOnSecondaryContainer
         }
     }
 
@@ -257,6 +240,7 @@ Item {
         property string statIcon: ""
         property string label: ""
         property string suffix: ""
+        visible: label.length > 0
         spacing: 3
 
         MaterialSymbol {
@@ -267,8 +251,10 @@ Item {
         }
 
         StyledText {
+            Layout.fillWidth: true
             text: statItemRoot.label + statItemRoot.suffix
-            font.pixelSize: 10
+            elide: Text.ElideRight
+            font.pixelSize: Appearance.font.pixelSize.smaller
             color: Appearance.colors.colOnLayer0
             opacity: 0.7
         }
@@ -277,7 +263,7 @@ Item {
     component ActionButton: RippleButton {
         id: actionButtonRoot
         property string buttonIcon: ""
-        property string buttonIconColor: Appearance.colors.colOnLayer0
+        property color buttonIconColor: Appearance.colors.colOnLayer0
         property string tooltipText: ""
         implicitWidth: 28
         implicitHeight: 28

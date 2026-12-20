@@ -240,6 +240,9 @@ QML_REQUIRED=(
     "MediaDownloaderFloating.qml"
     "MediaActiveList.qml"
     "MediaHistoryList.qml"
+    "DownloadForm.qml"
+    "DownloadTabs.qml"
+    "DownloadEmptyState.qml"
     "FormatSelector.qml"
     "MediaPreview.qml"
     "UrlInput.qml"
@@ -394,6 +397,28 @@ EOF
   "Favorites": "Favoritos",
   "Config": "Configuración",
   "Logs": "Registros",
+  "Queue": "Cola",
+  "Settings": "Ajustes",
+  "Paste a link": "Pega un enlace",
+  "Ready to download": "Todo listo para descargar",
+  "Paste from clipboard": "Pegar del portapapeles",
+  "Analyze link": "Analizar enlace",
+  "Starting download...": "Iniciando descarga…",
+  "Close": "Cerrar",
+  "No history yet": "Aún no hay descargas en el historial",
+  "No favorites yet": "Aún no hay favoritos",
+  "No results": "Sin resultados",
+  "Star a download in History to see it here.": "Usa la estrella del historial para añadir favoritos.",
+  "Connection Logs": "Registros de conexión",
+  "No logs yet": "Aún no hay registros",
+  "Copy": "Copiar",
+  "Clear": "Limpiar",
+  "%1 formats": "%1 formatos",
+  "1 format": "1 formato",
+  "Audio Only": "Solo audio",
+  "Queued": "En cola",
+  "Running": "En curso",
+  "Paused": "En pausa",
   "No active downloads": "No hay descargas activas",
   "Paste a link to download...": "Pega un enlace para descargar...",
   "Paste a link to start downloading": "Pega un enlace para empezar a descargar",
@@ -411,7 +436,7 @@ EOF
   "Some services ask for a logged-in session. Import the cookies from your browser.": "Algunos servicios piden una sesión iniciada. Importa las cookies de tu navegador.",
   "Disabled": "Desactivado",
   "...or path to cookies.txt": "…o ruta a cookies.txt",
-  "Tip: import cookies from your browser in the Config tab.": "Consejo: importa las cookies de tu navegador en la pestaña Configuración."
+  "Open Settings in the download center to import browser cookies.": "Abre Ajustes en el centro de descargas para importar las cookies del navegador."
 }
 EOF
 

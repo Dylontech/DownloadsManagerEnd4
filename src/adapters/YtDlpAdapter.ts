@@ -4,7 +4,9 @@
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { statSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { rmSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import type {
   MediaInfo,
   FormatInfo,
@@ -116,6 +118,10 @@ export class YtDlpAdapter extends EventEmitter {
    */
   startDownload(task: DownloadTask): string {
     const { options } = task;
+    const tempDirectory = join(
+      resolve(options.outputPath),
+      `.yt-dlp-temp-${randomUUID()}`
+    );
 
     // Argumentos base
     const args: string[] = [
@@ -135,6 +141,8 @@ export class YtDlpAdapter extends EventEmitter {
       "download:progress:%(progress._percent)s|%(progress._speed_bytes_per_second)s|%(progress._eta)s|%(progress._downloaded_bytes)s|%(progress._total_bytes_estimate)s|%(progress._speed_str)s|%(progress._total_bytes)s",
       "--print",
       "after_move:filepath:%(filepath)s",
+      "--paths",
+      `temp:${tempDirectory}`,
       ...this.cookieArgs(),
       ...this.buildCommonArgs(options),
       options.url,
@@ -182,6 +190,7 @@ export class YtDlpAdapter extends EventEmitter {
 
     process.on("close", (exitCode) => {
       this.activeProcesses.delete(taskId);
+      this.cleanupTempDirectory(tempDirectory);
 
       // Última línea sin salto final
       if (pendingLine.startsWith(FILEPATH_PREFIX)) {
@@ -205,6 +214,7 @@ export class YtDlpAdapter extends EventEmitter {
 
     process.on("error", (err) => {
       this.activeProcesses.delete(taskId);
+      this.cleanupTempDirectory(tempDirectory);
       this.emit("error", { taskId, error: err.message, exitCode: null } as ErrorEvent);
     });
 
@@ -335,6 +345,14 @@ export class YtDlpAdapter extends EventEmitter {
   }
 
   // ─── Métodos Privados ──────────────────────────────────────────────────
+
+  private cleanupTempDirectory(tempDirectory: string): void {
+    try {
+      rmSync(tempDirectory, { recursive: true, force: true });
+    } catch (err) {
+      console.error(`[YtDlpAdapter] No se pudo limpiar ${tempDirectory}:`, err);
+    }
+  }
 
   private execYtDlp(args: string[], timeout: number): Promise<string> {
     return new Promise((resolve, reject) => {

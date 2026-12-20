@@ -89,7 +89,7 @@ test del instalador) y `SocketTransport` (el demonio).
 flowchart TB
     subgraph UI["QuickShell (config ii)"]
         F["MediaDownloaderFloating<br/>(PanelWindow 480×640)"]
-        P["MediaDownloaderPanel<br/>(pestañas: Activo · Historial · Favoritos · Config · Logs)"]
+        P["MediaDownloaderPanel<br/>(pestañas: Cola · Historial · Favoritos · Ajustes · Registros)"]
         I["MediaDownloaderIPC<br/>Process · stdin/stderr"]
         F --> P --> I
     end
@@ -251,8 +251,11 @@ sequenceDiagram
 |---------|-----|
 | `MediaDownloaderIPC.qml` | **Puente**: lanza el Process de Node, `sendRequest()` por stdin, parsea stderr, señales a la UI |
 | `MediaDownloaderFloating.qml` | PanelWindow 480×640, namespace `quickshell:mediaDownloader`, visible según `GlobalStates.mediaDownloaderFloatingOpen` |
-| `MediaDownloaderPanel.qml` | Panel completo: pestañas Activo/Historial/Favoritos/Config/Logs |
+| `MediaDownloaderPanel.qml` | Panel completo: pestañas Cola/Historial/Favoritos/Ajustes/Registros |
 | `MediaDownloaderWidget.qml` | Variante compacta para integrar como pestaña inferior: preview/formato en zona desplazable y botón Descargar siempre visible |
+| `DownloadTabs.qml` | Pestañas de ancho adaptable para el panel y el widget |
+| `DownloadForm.qml` | Formulario compartido: enlace, errores, vista previa y descarga |
+| `DownloadEmptyState.qml` | Indicación de contenido vacío según la pestaña y la altura disponible |
 | `UrlInput.qml` | Campo de URL con Ctrl+V del portapapeles, `Enter` (analiza o descarga) y Escape; sanea espacios/saltos al pegar |
 | `MediaPreview.qml` | Tarjeta de previsualización (título, autor, duración, miniatura) |
 | `FormatSelector.qml` | Selectores de audio, formato y calidad (formato + calidad en una fila para ahorrar alto) |
@@ -399,7 +402,7 @@ Repetida desde cero para confirmar que el script implementa la app de verdad:
 | ❌ `media.info` terminaba en "Request … timed out" sin motivo | El cliente esperaba 30 s y el backend tenía el mismo presupuesto, así que el timeout del cliente ganaba siempre y ocultaba el error real de yt-dlp | Cliente 75 s (`MediaDownloaderIPC.requestTimeout`) > backend 45 s; `--socket-timeout 15` evita cuelgues; `execYtDlp` distingue timeout de error y `parseError` devuelve la línea `ERROR:` de yt-dlp |
 | ❌ Al pulsar `Enter` no ocurría nada | `accepted` no es fiable cuando hay manejadores `Keys` en la cadena (verificado: con `Keys.onReturnPressed` el `TextField` no emite `accepted`) | `UrlInput` captura `Return`/`Enter` con `Keys.onReturnPressed`/`onEnterPressed` + guarda anti-duplicados; y si el enlace ya está analizado, Enter **descarga** |
 | ❌ Enlaces pegados con saltos de línea rompían el análisis | El texto se enviaba tal cual (`trim()` no quita espacios internos) | `UrlInput.cleanUrl()` elimina todo el espacio en blanco antes de enviar |
-| ❌ YouTube/Instagram fallan con "Sign in to confirm you're not a bot" | Servicios que exigen sesión; yt-dlp sin cookies queda bloqueado (limitación ya conocida) | Config `cookies_from_browser` / `cookies_file` + sección **Cookies** en la pestaña Config; el adaptador añade `--cookies-from-browser` / `--cookies` a info, formatos, subtítulos y descargas |
+| ❌ YouTube/Instagram fallan con "Sign in to confirm you're not a bot" | Servicios que exigen sesión; yt-dlp sin cookies queda bloqueado (limitación ya conocida) | Config `cookies_from_browser` / `cookies_file` + sección **Cookies** en la pestaña Ajustes; el adaptador añade `--cookies-from-browser` / `--cookies` a info, formatos, subtítulos y descargas |
 | ❌ El buffer JSON de la UI podía corromperse y dejar *todas* las respuestas en timeout | Al concatenar un mensaje partido con el siguiente, el buffer nunca volvía a parsear | Si el buffer acumulado ya parece cerrado (o supera 512 KB) se descarta y se registra en Logs |
 | ❌ En la barra lateral el botón **Descargar** quedaba fuera de la pantalla | El preview y los selectores crecían sin límite en un `ColumnLayout` sin margen para encogerse: con ~300 px de alto el botón salía hasta 96 px por debajo | Zona de preview/formato dentro de un `Flickable` acotado (`Layout.minimumHeight` 52/80 y máximo `min(contenido, 60 %/55 % del alto)`) y botón **fuera** de ella: siempre visible (verificado de 160 a 800 px). Además formato y calidad comparten fila (−44 px de alto) |
 
@@ -407,7 +410,7 @@ Repetida desde cero para confirmar que el script implementa la app de verdad:
 
 - **YouTube** puede quedar bloqueado en `media.info` o en la descarga si la
   IP/entorno dispara protección anti-bot (`Sign in to confirm you're not a
-  bot`). Solución implementada: **Config → Cookies (anti-bot)** con
+  bot`). Solución implementada: **Ajustes → Cookies (anti-bot)** con
   `cookies_from_browser` (firefox, chrome, chromium, brave, edge, opera,
   vivaldi) o `cookies_file` (ruta a `cookies.txt`). El adaptador lo traduce a
   `--cookies-from-browser` / `--cookies` en todas las llamadas a yt-dlp.

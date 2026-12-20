@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 // ============================================================================
 // MediaPreview — Vista previa del media detectado
 // ============================================================================
@@ -6,18 +8,17 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
-import Qt5Compat.GraphicalEffects
 
 Item {
     id: root
 
     property var mediaInfo: null
+    property bool compact: false
     property bool loading: false
     property bool hasInfo: mediaInfo !== null
 
-    implicitHeight: visible ? previewColumn.implicitHeight + 20 : 0
+    implicitHeight: visible ? previewColumn.implicitHeight + (root.compact ? 8 : 24) : 0
     visible: mediaInfo !== null || loading
 
     Behavior on implicitHeight {
@@ -32,8 +33,8 @@ Item {
         ColumnLayout {
             id: previewColumn
             anchors.fill: parent
-            anchors.margins: 12
-            spacing: 10
+            anchors.margins: root.compact ? 4 : 12
+            spacing: root.compact ? 4 : 10
 
             // Thumbnail + Info row
             RowLayout {
@@ -43,8 +44,8 @@ Item {
                 // Thumbnail
                 Rectangle {
                     id: thumbnailContainer
-                    Layout.preferredWidth: 120
-                    Layout.preferredHeight: 68
+                    Layout.preferredWidth: root.compact || root.width < 360 ? 88 : 120
+                    Layout.preferredHeight: Math.round(Layout.preferredWidth * 9 / 16)
                     radius: Appearance.rounding.small
                     color: Appearance.colors.colLayer2
                     clip: true
@@ -78,7 +79,9 @@ Item {
                         anchors.margins: 4
                         radius: 4
                         color: Qt.rgba(0, 0, 0, 0.7)
+                        width: durationText.implicitWidth + 10
                         height: durationText.implicitHeight + 4
+                        visible: (root.mediaInfo?.duration ?? 0) > 0
 
                         StyledText {
                             id: durationText
@@ -87,7 +90,6 @@ Item {
                             text: root.formatDuration(root.mediaInfo?.duration ?? 0)
                             font.pixelSize: 11
                             color: "#FFF"
-                            visible: (root.mediaInfo?.duration ?? 0) > 0
                         }
                     }
                 }
@@ -101,17 +103,20 @@ Item {
                     StyledText {
                         Layout.fillWidth: true
                         text: root.mediaInfo?.title ?? Translation.tr("Loading...")
-                        font.pixelSize: Appearance.font.pixelSize.normal
+                        textFormat: Text.PlainText
+                        font.pixelSize: root.compact ? Appearance.font.pixelSize.small : Appearance.font.pixelSize.normal
                         font.weight: Font.Medium
                         color: Appearance.colors.colOnLayer0
                         elide: Text.ElideRight
-                        maximumLineCount: 2
+                        maximumLineCount: root.compact ? 1 : 2
                         wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                     }
 
                     StyledText {
+                        Layout.fillWidth: true
                         text: root.mediaInfo?.author ?? ""
-                        font.pixelSize: Appearance.font.pixelSize.small
+                        textFormat: Text.PlainText
+                        font.pixelSize: root.compact ? Appearance.font.pixelSize.smaller : Appearance.font.pixelSize.small
                         color: Appearance.colors.colOnLayer0
                         opacity: 0.7
                         elide: Text.ElideRight
@@ -126,65 +131,43 @@ Item {
                 spacing: 6
                 visible: root.hasInfo
 
-                // Provider tag
-                Rectangle {
-                    height: 22
-                    radius: height / 2
-                    color: Qt.lighter(root.getProviderColor(), 1.8)
-                    border.width: 1
-                    border.color: root.getProviderColor()
+                Repeater {
+                    readonly property int formatCount: root.mediaInfo?.formats?.length ?? 0
+                    model: [
+                        { label: root.mediaInfo?.provider ?? "", icon: root.getProviderIcon() },
+                        { label: formatCount === 1 ? Translation.tr("1 format")
+                            : formatCount ? Translation.tr("%1 formats").arg(formatCount) : "" },
+                        { label: root.bestResolution() }
+                    ]
 
-                    RowLayout {
-                        anchors.left: parent.left
-                        anchors.verticalCenter: parent.vertical
-                        anchors.leftMargin: 8
-                        anchors.rightMargin: 8
-                        spacing: 4
+                    delegate: Rectangle {
+                        id: tag
+                        required property var modelData
+                        readonly property string icon: modelData.icon ?? ""
+                        visible: modelData.label.length > 0
+                        implicitWidth: tagRow.implicitWidth + 16
+                        implicitHeight: tagRow.implicitHeight + 6
+                        radius: height / 2
+                        color: icon ? Appearance.colors.colSecondaryContainer : Appearance.colors.colLayer2
 
-                        MaterialSymbol {
-                            text: root.getProviderIcon()
-                            iconSize: 14
-                            color: root.getProviderColor()
+                        Row {
+                            id: tagRow
+                            anchors.centerIn: parent
+                            spacing: 4
+                            MaterialSymbol {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: !!tag.icon
+                                text: tag.icon
+                                iconSize: 15
+                                color: Appearance.colors.colOnSecondaryContainer
+                            }
+                            StyledText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: tag.modelData.label
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                color: tag.icon ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurfaceVariant
+                            }
                         }
-
-                        StyledText {
-                            text: root.mediaInfo?.provider ?? ""
-                            font.pixelSize: 11
-                            font.weight: Font.Medium
-                            color: root.getProviderColor()
-                        }
-                    }
-                }
-
-                // Format count tag
-                Rectangle {
-                    height: 22
-                    radius: height / 2
-                    color: Appearance.colors.colLayer2
-                    visible: (root.mediaInfo?.formats?.length ?? 0) > 0
-
-                    StyledText {
-                        anchors.centerIn: parent
-                        anchors.margins: 8
-                        text: Translation.tr("%1 formats").arg(root.mediaInfo?.formats?.length ?? 0)
-                        font.pixelSize: 11
-                        color: Appearance.colors.colOnLayer0
-                    }
-                }
-
-                // Resolution tag
-                Rectangle {
-                    height: 22
-                    radius: height / 2
-                    color: Appearance.colors.colLayer2
-                    visible: root.bestResolution().length > 0
-
-                    StyledText {
-                        anchors.centerIn: parent
-                        anchors.margins: 8
-                        text: root.bestResolution()
-                        font.pixelSize: 11
-                        color: Appearance.colors.colOnLayer0
                     }
                 }
             }
@@ -209,20 +192,6 @@ Item {
             if (f.height && f.height > best) best = f.height;
         }
         return best > 0 ? `${best}p` : "";
-    }
-
-    function getProviderColor() {
-        const colors = {
-            "youtube": "#FF0000",
-            "twitch": "#9146FF",
-            "tiktok": "#000000",
-            "instagram": "#E4405F",
-            "twitter": "#1DA1F2",
-            "vimeo": "#1AB7EA",
-            "soundcloud": "#FF7700",
-            "bandcamp": "#629AA9",
-        };
-        return colors[root.mediaInfo?.provider?.toLowerCase() ?? ""] ?? Appearance.colors.colPrimary;
     }
 
     function getProviderIcon() {

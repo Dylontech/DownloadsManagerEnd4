@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 // ============================================================================
 // MediaHistoryList — Historial y favoritos (compartido)
 // ============================================================================
@@ -15,7 +17,6 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
 import qs.modules.ii.mediaDownloader
@@ -32,8 +33,10 @@ Item {
 
     /** Umbral por debajo del cual se lista todo en lugar de buscar. */
     readonly property int minSearchLength: 3
+    readonly property string query: root.searchText.trim().length >= root.minSearchLength ? root.searchText.trim() : ""
+    onQueryChanged: root.refresh()
 
-    onModeChanged: root.refresh()
+    Component.onCompleted: root.refresh()
 
     /** Vuelve a pedir los datos al demonio. */
     function refresh() {
@@ -46,13 +49,15 @@ Item {
             return;
         }
 
-        const query = root.searchText.trim();
-        const request = query.length >= root.minSearchLength
-            ? MediaDownloaderIPC.searchHistory(query)
+        const requestedQuery = root.query;
+        const request = requestedQuery
+            ? MediaDownloaderIPC.searchHistory(requestedQuery)
             : MediaDownloaderIPC.listHistory(100);
 
         request
-            .then((entries) => { root.entries = entries; })
+            .then((entries) => {
+                if (requestedQuery === root.query) root.entries = entries;
+            })
             .catch(() => {});
     }
 
@@ -91,12 +96,7 @@ Item {
             Layout.fillWidth: true
             visible: !root.isFavorites
             placeholderText: Translation.tr("Search history...")
-            onTextChanged: {
-                root.searchText = text;
-                if (text.length === 0 || text.length >= root.minSearchLength) {
-                    root.refresh();
-                }
-            }
+            onTextChanged: root.searchText = text
         }
 
         ListView {
@@ -107,19 +107,20 @@ Item {
 
             model: root.entries
             delegate: HistoryItem {
+                required property var modelData
                 width: ListView.view.width
                 entry: modelData
                 handleDelete: function(entryId) { root.deleteEntry(entryId); }
                 handleFavorite: function(entryId) { root.toggleFavorite(entryId); }
             }
 
-            StyledText {
-                anchors.centerIn: parent
-                text: root.isFavorites
+            DownloadEmptyState {
+                anchors.fill: parent
+                icon: root.isFavorites ? "favorite" : root.query ? "search_off" : "history"
+                title: root.isFavorites
                     ? Translation.tr("No favorites yet")
-                    : Translation.tr("No history yet")
-                color: Appearance.colors.colOnLayer0
-                opacity: 0.4
+                    : root.query ? Translation.tr("No results") : Translation.tr("No history yet")
+                hint: root.isFavorites ? Translation.tr("Star a download in History to see it here.") : ""
                 visible: parent.count === 0
             }
         }
@@ -158,6 +159,7 @@ Item {
                 StyledText {
                     Layout.fillWidth: true
                     text: historyItemRoot.entry?.title ?? "Unknown"
+                    textFormat: Text.PlainText
                     font.pixelSize: Appearance.font.pixelSize.small
                     font.weight: Font.Medium
                     color: Appearance.colors.colOnLayer0
