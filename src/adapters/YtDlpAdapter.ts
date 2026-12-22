@@ -138,7 +138,8 @@ export class YtDlpAdapter extends EventEmitter {
       // El prefijo antes del primer ":" es el TIPO de plantilla (no se imprime).
       // Por eso el literal "progress:" va dentro de la plantilla: es lo único
       // que permite distinguir el progreso del resto de líneas de stdout.
-      "download:progress:%(progress._percent)s|%(progress._speed_bytes_per_second)s|%(progress._eta)s|%(progress._downloaded_bytes)s|%(progress._total_bytes_estimate)s|%(progress._speed_str)s|%(progress._total_bytes)s",
+      // Solo _percent es calculado por yt-dlp; las métricas crudas no llevan "_".
+      "download:progress:%(progress._percent)s|%(progress.speed)s|%(progress.eta)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s",
       "--print",
       "after_move:filepath:%(filepath)s",
       "--paths",
@@ -176,7 +177,7 @@ export class YtDlpAdapter extends EventEmitter {
           continue;
         }
         if (line.startsWith(PROGRESS_PREFIX)) {
-          const progress = this.parseProgressLine(line.slice(PROGRESS_PREFIX.length), taskId);
+          const progress = this.parseProgressLine(line.slice(PROGRESS_PREFIX.length));
           if (progress) {
             this.emit("progress", { taskId, progress } as ProgressEvent);
           }
@@ -473,25 +474,26 @@ export class YtDlpAdapter extends EventEmitter {
     return `bestvideo[height<=${height}][ext=mp4]+bestaudio[ext=m4a]/best[height<=${height}][ext=mp4]/best[height<=${height}]`;
   }
 
-  private parseProgressLine(line: string, _taskId: string): DownloadProgress | null {
-    try {
-      const parts = line.split("|");
-      if (parts.length < 7) return null;
-
-      return {
-        percent: parseFloat(parts[0]) || 0,
-        speed: parseInt(parts[1]) || 0,
-        eta: parseInt(parts[2]) || 0,
-        downloadedBytes: parseInt(parts[3]) || 0,
-        totalBytes: parseInt(parts[6]) || parseInt(parts[4]) || 0,
-        speedFormatted: parts[5]?.trim() || "",
-        etaFormatted: this.formatEta(parseInt(parts[2]) || 0),
-        downloadedFormatted: this.formatBytes(parseInt(parts[3]) || 0),
-        totalFormatted: this.formatBytes(parseInt(parts[6]) || parseInt(parts[4]) || 0),
-      };
-    } catch {
-      return null;
-    }
+  private parseProgressLine(line: string): DownloadProgress | null {
+    const fields = line.split("|");
+    if (fields.length !== 6) return null;
+    // yt-dlp usa NA cuando todavía no conoce la velocidad, el total o la ETA.
+    const [reported, speed, eta, downloadedBytes, total, estimate] = fields.map(
+      value => Number(value) || 0
+    );
+    const totalBytes = total || estimate;
+    const percent = reported || (totalBytes ? 100 * downloadedBytes / totalBytes : 0);
+    return {
+      percent: Math.min(100, Math.max(0, percent)),
+      speed,
+      eta,
+      downloadedBytes,
+      totalBytes,
+      speedFormatted: speed ? `${this.formatBytes(speed)}/s` : "",
+      etaFormatted: this.formatEta(eta),
+      downloadedFormatted: this.formatBytes(downloadedBytes),
+      totalFormatted: this.formatBytes(totalBytes),
+    };
   }
 
   private parseSubtitlesOutput(output: string): SubtitleInfo[] {

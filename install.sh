@@ -378,6 +378,21 @@ EOF
                 exit 1
             fi
         fi
+
+        # Al restaurar Descargas, esperar a que exista su botón. De lo contrario
+        # NavigationRailTabArray conserva el ancho provisional (100 px) hasta cambiar de pestaña.
+        if grep -q 'currentIndex: root\.selectedTab$' "$BOTTOM_WIDGET"; then
+            sed -i -E '/currentIndex: root\.selectedTab$/ {
+                N; N; N
+                /\n +expanded: false\n +Repeater \{\n +model: root\.tabs$/ {
+                    s/currentIndex: root\.selectedTab/currentIndex: tabButtons.count > root.selectedTab ? root.selectedTab : 0/
+                    s/(\n +)model: root\.tabs/\1id: tabButtons\1model: root.tabs/
+                }
+            }' "$BOTTOM_WIDGET"
+            if ! grep -q 'currentIndex: tabButtons.count' "$BOTTOM_WIDGET"; then
+                log_warn "No se reconoció la navegación de BottomWidgetGroup.qml; se conservó el indicador original"
+            fi
+        fi
     else
         log_warn "No se encontró BottomWidgetGroup.qml — la pestaña del sidebar no se añadió"
     fi

@@ -23,6 +23,7 @@ Item {
     property var activeTasks: ({})
     property var activeTaskIds: []
     readonly property int count: root.activeTaskIds.length
+    property bool loaded: false
 
     property string emptyHint: ""
 
@@ -44,16 +45,19 @@ Item {
                 }
                 root.activeTasks = map;
                 root.activeTaskIds = Object.keys(map);
+                root.loaded = true;
             })
             .catch(() => {});
     }
 
-    function updateProgress(taskId, progress) {
+    function updateTask(taskId, changes) {
         const task = root.activeTasks[taskId];
         if (!task) return;
-        task.progress = progress;
-        // Se reemplaza el mapa entero: mutar una propiedad `var` no notifica.
-        root.activeTasks = Object.assign({}, root.activeTasks);
+        // La tarjeta está enlazada a la tarea, no al mapa. Si recibe el mismo
+        // objeto, Qt no vuelve a evaluar el porcentaje, la velocidad o el estado.
+        const map = Object.assign({}, root.activeTasks);
+        map[taskId] = Object.assign({}, task, changes);
+        root.activeTasks = map;
     }
 
     function updateStatus(taskId, status) {
@@ -72,8 +76,7 @@ Item {
         }
 
         if (task) {
-            task.status = status;
-            root.activeTasks = Object.assign({}, root.activeTasks);
+            root.updateTask(taskId, { status });
         } else {
             // La otra ventana pudo iniciar esta descarga.
             root.refresh();
@@ -90,7 +93,7 @@ Item {
         }
 
         function onDownloadProgress(taskId, progress) {
-            root.updateProgress(taskId, progress);
+            root.updateTask(taskId, { progress });
         }
 
         function onDownloadStatus(taskId, status) {
@@ -116,7 +119,7 @@ Item {
             onCancelClicked: (taskId) => { MediaDownloaderIPC.cancelDownload(taskId); }
             onPauseClicked: (taskId) => { MediaDownloaderIPC.pauseDownload(taskId); }
             onResumeClicked: (taskId) => { MediaDownloaderIPC.resumeDownload(taskId); }
-            onRemoveClicked: (taskId) => { MediaDownloaderIPC.removeDownload(taskId); }
+            onRemoveClicked: taskId => MediaDownloaderIPC.removeDownload(taskId).then(() => root.refresh())
         }
     }
 

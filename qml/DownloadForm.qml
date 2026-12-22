@@ -18,6 +18,7 @@ ColumnLayout {
     property int revision: 0
     readonly property bool busy: analyzing || starting
     readonly property bool idle: !busy && !mediaInfo && !lastError
+    readonly property bool hasInput: urlInput.url.trim().length > 0
     signal downloadStarted()
 
     spacing: 10

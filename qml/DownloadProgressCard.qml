@@ -14,7 +14,9 @@ Item {
     id: root
 
     property var task: null
-    property bool hasTask: task !== null
+    readonly property bool hasTask: !!task
+    readonly property real percent: Math.min(100, Math.max(0, task?.progress?.percent ?? 0))
+    readonly property bool indeterminate: task?.status === "running" && percent === 0 && !task?.progress?.totalBytes
 
     signal pauseClicked(string taskId)
     signal resumeClicked(string taskId)
@@ -89,24 +91,33 @@ Item {
                     color: Appearance.colors.colLayer2
 
                     Rectangle {
+                        property real phase: 0
                         height: parent.height
                         radius: parent.radius
                         color: root.task?.status === "paused" ? Appearance.colors.colTertiary : Appearance.colors.colPrimary
-                        width: parent.width * Math.min(100, Math.max(0, root.task?.progress?.percent ?? 0)) / 100
+                        width: parent.width * (root.indeterminate ? 0.25 : root.percent / 100)
+                        x: root.indeterminate ? phase * (parent.width - width) : 0
+
+                        SequentialAnimation on phase {
+                            running: root.indeterminate && root.visible
+                            loops: Animation.Infinite
+                            NumberAnimation { from: 0; to: 1; duration: 900; easing.type: Easing.InOutSine }
+                            NumberAnimation { to: 0; duration: 900; easing.type: Easing.InOutSine }
+                        }
 
                         Behavior on width {
-                            NumberAnimation { duration: 300; easing.type: Easing.OutCubic }
+                            NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
                         }
                     }
                 }
 
                 StyledText {
                     Layout.alignment: Qt.AlignVCenter
-                    text: `${Math.round(root.task?.progress?.percent ?? 0)}%`
-                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    text: root.indeterminate ? "…" : root.percent.toFixed(2) + "%"
+                    font.pixelSize: Appearance.font.pixelSize.small
+                    font.weight: Font.DemiBold
                     font.family: "monospace"
-                    color: Appearance.colors.colOnLayer0
-                    opacity: 0.7
+                    color: Appearance.colors.colPrimary
                 }
             }
 
@@ -114,7 +125,7 @@ Item {
 
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 12
+                spacing: 8
                 visible: root.task?.status === "running" || root.task?.status === "paused"
 
                 StatItem {
@@ -124,14 +135,14 @@ Item {
 
                 StatItem {
                     statIcon: "schedule"
-                    label: root.task?.progress?.etaFormatted ?? ""
+                    label: root.task?.progress?.eta > 0 ? root.task.progress.etaFormatted : ""
                 }
 
                 StatItem {
                     statIcon: "storage"
                     Layout.fillWidth: true
-                    label: root.task?.progress?.downloadedFormatted ?? ""
-                    suffix: root.task?.progress?.totalFormatted ? ` / ${root.task.progress.totalFormatted}` : ""
+                    label: root.task?.progress?.downloadedBytes ? root.task.progress.downloadedFormatted : ""
+                    suffix: root.task?.progress?.totalBytes ? ` / ${root.task.progress.totalFormatted}` : ""
                 }
             }
 

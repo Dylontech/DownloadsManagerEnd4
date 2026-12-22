@@ -7,6 +7,17 @@ import QtQuick.Layouts
 Item {
     id: root
 
+    // La barra puede ocultar la ventana o recrear el widget con un Loader.
+    // Elegir al abrir, nunca en cada evento de progreso ni al editar un enlace.
+    readonly property bool open: visible && (Window.window?.visible ?? false)
+    onOpenChanged: {
+        if (root.open && activeList?.loaded) root.selectInitialTab();
+    }
+
+    function selectInitialTab() {
+        if (form.idle && !form.hasInput) tabs.currentIndex = activeList.count > 0 ? 1 : 0;
+    }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 6
@@ -46,6 +57,9 @@ Item {
 
         MediaActiveList {
             id: activeList
+            onLoadedChanged: {
+                if (loaded && tabs.currentIndex === 0) root.selectInitialTab();
+            }
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: tabs.currentIndex === 1
