@@ -16,6 +16,10 @@ import type {
 import { TaskStatus } from "../types/index.js";
 import { validateUrl } from "../utils/UrlValidator.js";
 
+/** Validez del análisis de un enlace para reutilizarlo al descargar. */
+const INFO_CACHE_MS = 10 * 60_000;
+const INFO_CACHE_MAX = 50;
+
 /**
  * DownloadManager es la fachada principal del backend.
  * Orquesta: ProviderManager + DownloadQueue + YtDlpAdapter.
@@ -25,6 +29,7 @@ export class DownloadManager {
   readonly providerManager: ProviderManager;
   readonly downloadQueue: DownloadQueue;
   readonly ytDlpAdapter: YtDlpAdapter;
+  private infoCache: Map<string, { info: MediaInfo; at: number }> = new Map();
 
   constructor(persistence?: QueuePersistence) {
     this.ytDlpAdapter = new YtDlpAdapter();
@@ -42,7 +47,13 @@ export class DownloadManager {
     if (!validateUrl(url)) {
       throw new Error("URL inválida o no segura");
     }
-    return this.providerManager.getMediaInfo(url);
+    const info = await this.providerManager.getMediaInfo(url);
+    this.infoCache.delete(url);
+    this.infoCache.set(url, { info, at: Date.now() });
+    if (this.infoCache.size > INFO_CACHE_MAX) {
+      this.infoCache.delete(this.infoCache.keys().next().value!);
+    }
+    return info;
   }
 
   /**
@@ -81,7 +92,12 @@ export class DownloadManager {
     // Extraer información del media
     let mediaInfo: MediaInfo | undefined;
     try {
-      mediaInfo = await provider.getInfo(options.url);
+      // La UI acaba de analizar el enlace: repetirlo retrasa el inicio y
+      // multiplica las peticiones que disparan los bloqueos anti-bot.
+      const cached = this.infoCache.get(options.url);
+      mediaInfo = cached && Date.now() - cached.at < INFO_CACHE_MS
+        ? cached.info
+        : await this.getMediaInfo(options.url);
     } catch (err) {
       // Si falla la extracción, continuamos sin info (descarga a ciegas)
       console.warn("[DownloadManager] Could not extract media info:", err);
@@ -105,7 +121,7 @@ export class DownloadManager {
         totalFormatted: "",
       },
       retries: 0,
-      maxRetries: 3,
+      maxRetries: 5,
       createdAt: Date.now(),
     };
 

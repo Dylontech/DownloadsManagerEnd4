@@ -2,15 +2,15 @@
 // YtDlpAdapter — Capa de abstracción sobre yt-dlp
 // ============================================================================
 
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { randomUUID } from "node:crypto";
 import { rmSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type {
   MediaInfo,
   FormatInfo,
   SubtitleInfo,
+  DownloadOptions,
   DownloadTask,
   DownloadProgress,
 } from "../types/index.js";
@@ -57,11 +57,36 @@ const SOCKET_TIMEOUT = 15; // yt-dlp: aborta conexiones que se quedan colgadas
 const PROGRESS_PREFIX = "progress:";
 const FILEPATH_PREFIX = "filepath:";
 
+/** Intervalo mínimo entre avisos de progreso de una misma tarea. */
+const PROGRESS_INTERVAL_MS = 250;
+
+/**
+ * Nombre de archivo por defecto. El id evita que dos vídeos con el mismo título
+ * se confundan (yt-dlp daría el segundo por descargado) y la altura distingue
+ * calidades. Se recorta en bytes: el límite del sistema de ficheros es 255.
+ */
+const TITLE_TEMPLATE = "%(title).140B [%(id).40B]";
+
+/**
+ * El formato va en el nombre cuando hay conversión: si ya existiera un archivo
+ * llamado como el origen (p. ej. el vídeo, al pedir su audio), yt-dlp lo
+ * convertiría y BORRARÍA el original del usuario.
+ */
+function defaultTemplate(options: DownloadOptions): string {
+  if (options.extractAudio) return `${TITLE_TEMPLATE} ${options.format}.%(ext)s`;
+  const custom = options.customFormat ? " %(format_id).20B" : "";
+  const container = options.format === "mp4" ? "" : ` ${options.format}`;
+  return `${TITLE_TEMPLATE}%(height& {}p|)s${custom}${container}.%(ext)s`;
+}
+
 // ─── Adapter ───────────────────────────────────────────────────────────────
 
 export class YtDlpAdapter extends EventEmitter {
   private activeProcesses: Map<string, ChildProcess> = new Map();
+  /** Tareas canceladas: su carpeta temporal se borra al morir el proceso. */
+  private discarded: Set<string> = new Set();
   private cookies: CookieOptions = {};
+  private hasMutagen = true;
 
   // ─── Cookies ───────────────────────────────────────────────────────────
 
@@ -96,10 +121,13 @@ export class YtDlpAdapter extends EventEmitter {
       "--no-warnings",
       "--no-progress",
       "--socket-timeout", String(SOCKET_TIMEOUT),
-      "--dump-json",
-      "--no-download",
+      // -J da un único JSON también con listas (--dump-json da uno por vídeo).
+      // De una lista basta el primer elemento: solo se muestra un resumen.
+      "-J",
+      "--flat-playlist",
+      "--no-playlist",
+      "--playlist-items", "1",
       "--skip-download",
-      "--ignore-errors",
       ...this.cookieArgs(),
       url,
     ];
@@ -118,10 +146,9 @@ export class YtDlpAdapter extends EventEmitter {
    */
   startDownload(task: DownloadTask): string {
     const { options } = task;
-    const tempDirectory = join(
-      resolve(options.outputPath),
-      `.yt-dlp-temp-${randomUUID()}`
-    );
+    // Fija por tarea: así los reintentos y el reinicio del demonio continúan el
+    // .part, y al cancelar se borra sin rastrear la carpeta del usuario.
+    const tempDirectory = this.tempDirectory(task);
 
     // Argumentos base
     const args: string[] = [
@@ -142,6 +169,10 @@ export class YtDlpAdapter extends EventEmitter {
       "download:progress:%(progress._percent)s|%(progress.speed)s|%(progress.eta)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s",
       "--print",
       "after_move:filepath:%(filepath)s",
+      "--no-playlist",
+      // yt-dlp ignora --paths si -o es absoluto: -o lleva solo el nombre.
+      "--paths",
+      `home:${resolve(options.outputPath)}`,
       "--paths",
       `temp:${tempDirectory}`,
       ...this.cookieArgs(),
@@ -158,13 +189,13 @@ export class YtDlpAdapter extends EventEmitter {
     this.activeProcesses.set(taskId, process);
 
     let stderrBuffer = "";
-    let stdoutBuffer = "";
     let pendingLine = "";
     let filePath = "";
+    let lastProgressAt = 0;
 
-    process.stdout?.on("data", (chunk: Buffer) => {
-      const text = chunk.toString();
-      stdoutBuffer += text;
+    // setEncoding evita romper caracteres UTF-8 partidos entre fragmentos.
+    process.stdout?.setEncoding("utf8");
+    process.stdout?.on("data", (text: string) => {
 
       // Los fragmentos no respetan los saltos de línea: solo procesar
       // líneas completas y guardar el resto para el siguiente fragmento.
@@ -177,6 +208,9 @@ export class YtDlpAdapter extends EventEmitter {
           continue;
         }
         if (line.startsWith(PROGRESS_PREFIX)) {
+          const now = Date.now();
+          if (now - lastProgressAt < PROGRESS_INTERVAL_MS) continue;
+          lastProgressAt = now;
           const progress = this.parseProgressLine(line.slice(PROGRESS_PREFIX.length));
           if (progress) {
             this.emit("progress", { taskId, progress } as ProgressEvent);
@@ -189,9 +223,17 @@ export class YtDlpAdapter extends EventEmitter {
       stderrBuffer += chunk.toString();
     });
 
+    // Si yt-dlp no llega a arrancar, Node emite "error" y después "close":
+    // solo debe contar el primero o se gastarían dos reintentos.
+    let spawnFailed = false;
+
     process.on("close", (exitCode) => {
+      if (spawnFailed) return;
       this.activeProcesses.delete(taskId);
-      this.cleanupTempDirectory(tempDirectory);
+      // Si falló, se conserva: el reintento continúa el .part.
+      if (this.discarded.delete(taskId) || exitCode === 0) {
+        this.cleanupTemp(task);
+      }
 
       // Última línea sin salto final
       if (pendingLine.startsWith(FILEPATH_PREFIX)) {
@@ -199,13 +241,10 @@ export class YtDlpAdapter extends EventEmitter {
       }
 
       if (exitCode === 0) {
-        // Buscar el path del archivo descargado
-        const sizeMatch = stdoutBuffer.match(/Destination:\s*(.+)/);
-        const finalPath = filePath || (sizeMatch ? sizeMatch[1].trim() : "");
         this.emit("completed", {
           taskId,
-          filePath: finalPath,
-          fileSize: this.readFileSize(finalPath),
+          filePath,
+          fileSize: this.readFileSize(filePath),
         } as CompletionEvent);
       } else {
         const errorMsg = this.parseError(stderrBuffer, exitCode);
@@ -214,8 +253,11 @@ export class YtDlpAdapter extends EventEmitter {
     });
 
     process.on("error", (err) => {
+      // También llega aquí un kill() fallido, con el proceso aún vivo.
+      if (process.pid !== undefined) return;
+      spawnFailed = true;
       this.activeProcesses.delete(taskId);
-      this.cleanupTempDirectory(tempDirectory);
+      this.discarded.delete(taskId);
       this.emit("error", { taskId, error: err.message, exitCode: null } as ErrorEvent);
     });
 
@@ -228,6 +270,7 @@ export class YtDlpAdapter extends EventEmitter {
     const process = this.activeProcesses.get(taskId);
     if (!process) return false;
 
+    this.discarded.add(taskId);
     // Un proceso detenido con SIGSTOP (pausa) no procesa SIGTERM:
     // hay que reanudarlo primero o quedaría vivo escribiendo el .part.
     process.kill("SIGCONT");
@@ -267,7 +310,7 @@ export class YtDlpAdapter extends EventEmitter {
       "--no-progress",
       "--socket-timeout", String(SOCKET_TIMEOUT),
       "-J",
-      "--no-download",
+      "--no-playlist",
       "--skip-download",
       ...this.cookieArgs(),
       url,
@@ -321,6 +364,20 @@ export class YtDlpAdapter extends EventEmitter {
     }
   }
 
+  /**
+   * Comprueba si yt-dlp dispone de mutagen, necesario para incrustar miniaturas
+   * en FLAC/OPUS/OGG. Sin él, la descarga entera acabaría en error.
+   */
+  async detectMutagen(): Promise<boolean> {
+    this.hasMutagen = await new Promise<boolean>((done) => {
+      // Sin URL termina con error de uso, tras listar sus librerías en stderr.
+      execFile(YT_DLP_BIN, ["-v"], { timeout: 10_000 }, (_err, _stdout, stderr) =>
+        done(/^\[debug\] Optional libraries:.*\bmutagen\b/m.test(stderr))
+      );
+    });
+    return this.hasMutagen;
+  }
+
   // ─── Limpieza ──────────────────────────────────────────────────────────
 
   killAll(): void {
@@ -347,7 +404,13 @@ export class YtDlpAdapter extends EventEmitter {
 
   // ─── Métodos Privados ──────────────────────────────────────────────────
 
-  private cleanupTempDirectory(tempDirectory: string): void {
+  private tempDirectory(task: DownloadTask): string {
+    return join(resolve(task.options.outputPath), `.mdc-tmp-${task.id}`);
+  }
+
+  /** Borra los archivos a medias de una tarea que ya no va a continuar. */
+  cleanupTemp(task: DownloadTask): void {
+    const tempDirectory = this.tempDirectory(task);
     try {
       rmSync(tempDirectory, { recursive: true, force: true });
     } catch (err) {
@@ -431,32 +494,27 @@ export class YtDlpAdapter extends EventEmitter {
     }
   }
 
-  private buildCommonArgs(options: Record<string, any>): string[] {
+  buildCommonArgs(options: DownloadOptions): string[] {
     const args: string[] = [];
+    const { format } = options;
 
-    if (options.outputPath) {
-      const template = options.filename
-        ? `${options.outputPath}/${options.filename}`
-        : `${options.outputPath}/%(title)s.%(ext)s`;
-      args.push("-o", template);
-    }
+    args.push("-o", options.filename || defaultTemplate(options));
 
     if (options.extractAudio) {
-      args.push("-x");
-      args.push("--audio-format", options.format);
+      // yt-dlp llama "vorbis" al audio de los .ogg
+      args.push("-x", "--audio-format", format === "ogg" ? "vorbis" : format);
       if (options.audioQuality) args.push("--audio-quality", options.audioQuality);
-    } else if (options.customFormat) {
-      args.push("-f", options.customFormat);
     } else {
-      args.push("-f", this.resolveFormat(options.quality));
+      args.push("-f", options.customFormat || this.resolveFormat(options.quality, format));
+      args.push(...this.containerArgs(format));
     }
 
     if (options.downloadSubtitles) {
       args.push("--write-subs", "--sub-langs", (options.subtitleLanguages ?? ["en"]).join(","));
-      if (options.embedMetadata) args.push("--embed-subs");
+      if (options.embedMetadata && !options.extractAudio && format !== "avi") args.push("--embed-subs");
     }
     if (options.downloadThumbnail) args.push("--write-thumbnail");
-    if (options.embedThumbnail) args.push("--embed-thumbnail");
+    if (options.embedThumbnail && this.canEmbedThumbnail(options)) args.push("--embed-thumbnail");
     if (options.embedMetadata) args.push("--embed-metadata");
     if (options.speedLimit && options.speedLimit > 0) args.push("--limit-rate", `${options.speedLimit}K`);
     if (options.concurrentConnections && options.concurrentConnections > 1) {
@@ -466,12 +524,42 @@ export class YtDlpAdapter extends EventEmitter {
     return args;
   }
 
-  private resolveFormat(quality: string): string {
-    if (quality === "auto") return "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best";
-    if (quality === "custom") return "";
+  /** Pedir una miniatura en un formato que no la admite hace fallar la descarga. */
+  private canEmbedThumbnail(options: DownloadOptions): boolean {
+    if (!options.extractAudio) return !["webm", "avi"].includes(options.format);
+    if (options.format === "wav") return false;
+    return this.hasMutagen || !["flac", "opus", "ogg"].includes(options.format);
+  }
 
-    const height = quality.replace("p", "");
-    return `bestvideo[height<=${height}][ext=mp4]+bestaudio[ext=m4a]/best[height<=${height}][ext=mp4]/best[height<=${height}]`;
+  /**
+   * Contenedor final. MP4/MKV/MOV solo cambian el envoltorio; WebM y AVI no
+   * admiten cualquier códec, así que se recodifica si el origen no encaja.
+   */
+  private containerArgs(format: string): string[] {
+    switch (format) {
+      case "webm":
+        return ["--merge-output-format", "webm/mkv", "--recode-video", "webm"];
+      case "avi":
+        return ["--merge-output-format", "mkv", "--recode-video", "avi"];
+      case "mkv":
+      case "mov":
+        return ["--merge-output-format", format, "--remux-video", format];
+      default:
+        return ["--merge-output-format", "mp4", "--remux-video", "mp4"];
+    }
+  }
+
+  private resolveFormat(quality: string, format: string): string {
+    // "auto" y "custom" sin formato escrito no limitan la altura.
+    const height = /^(\d+)p$/.exec(quality)?.[1];
+    const h = height ? `[height<=${height}]` : "";
+    const any = `bestvideo${h}+bestaudio/best${h}`;
+
+    if (format === "mkv") return any;
+    if (format === "webm") {
+      return `bestvideo${h}[ext=webm]+bestaudio[ext=webm]/best${h}[ext=webm]/${any}`;
+    }
+    return `bestvideo${h}[ext=mp4]+bestaudio[ext=m4a]/best${h}[ext=mp4]/${any}`;
   }
 
   private parseProgressLine(line: string): DownloadProgress | null {
@@ -526,6 +614,26 @@ export class YtDlpAdapter extends EventEmitter {
   }
 
   private mapToMediaInfo(data: any, url: string): MediaInfo {
+    if (data._type === "playlist") {
+      const first = data.entries?.[0];
+      if (!first) throw new Error("La lista está vacía o no es accesible");
+      // Una publicación con un solo vídeo llega envuelta como lista.
+      if (data.playlist_count === 1 && first.formats) return this.mapToMediaInfo(first, url);
+      return {
+        url,
+        provider: (data.extractor_key ?? "").toLowerCase().replace(/(tab|playlist|album|set|user)$/, "") || "unknown",
+        title: data.title || first.title || "Unknown Title",
+        author: data.uploader || data.channel || first.uploader || "",
+        duration: 0,
+        thumbnail: first.thumbnail || first.thumbnails?.at(-1)?.url || data.thumbnails?.at(-1)?.url || "",
+        webpageUrl: data.webpage_url || url,
+        isPlaylist: true,
+        playlistCount: data.playlist_count ?? undefined,
+        formats: [],
+        subtitles: [],
+      };
+    }
+
     return {
       url,
       provider: data.extractor_key?.toLowerCase() || "unknown",

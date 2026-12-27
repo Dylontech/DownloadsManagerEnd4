@@ -41,16 +41,4 @@ export class TwitchProvider extends BaseProvider {
   async getInfo(url: string, _options?: Partial<DownloadOptions>): Promise<MediaInfo> {
     return this.ytDlpAdapter.extractInfo(url);
   }
-
-  buildDownloadArgs(options: DownloadOptions): string[] {
-    const args = super.buildDownloadArgs(options);
-
-    // Twitch-specific: usar mejor formato disponible
-    if (!options.customFormat && options.quality !== "auto") {
-      // Twitch suele tener un solo formato de video
-      args.push("--merge-output-format", "mkv");
-    }
-
-    return args;
-  }
 }

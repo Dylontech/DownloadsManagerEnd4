@@ -43,10 +43,4 @@ export class TikTokProvider extends BaseProvider {
   async getInfo(url: string, _options?: Partial<DownloadOptions>): Promise<MediaInfo> {
     return this.ytDlpAdapter.extractInfo(url);
   }
-
-  buildDownloadArgs(options: DownloadOptions): string[] {
-    const args = super.buildDownloadArgs(options);
-    // TikTok no necesita flags especiales
-    return args;
-  }
 }

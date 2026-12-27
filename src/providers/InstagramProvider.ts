@@ -41,9 +41,4 @@ export class InstagramProvider extends BaseProvider {
   async getInfo(url: string, _options?: Partial<DownloadOptions>): Promise<MediaInfo> {
     return this.ytDlpAdapter.extractInfo(url);
   }
-
-  buildDownloadArgs(options: DownloadOptions): string[] {
-    const args = super.buildDownloadArgs(options);
-    return args;
-  }
 }

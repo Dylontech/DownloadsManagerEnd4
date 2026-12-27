@@ -75,7 +75,7 @@ test del instalador) y `SocketTransport` (el demonio).
 │      ├─► ProviderManager ─► 8 providers (YouTube, Twitch, TikTok,           │
 │      │                        Instagram, Twitter/X, Vimeo,                  │
 │      │                        SoundCloud, Bandcamp)                        │
-│      ├─► DownloadQueue ──► concurrencia máx. 3 · reintentos máx. 3           │
+│      ├─► DownloadQueue ──► concurrencia máx. 3 · intentos máx. 5             │
 │      │        │                pausa SIGSTOP / reanuda SIGCONT              │
 │      └─► YtDlpAdapter ──► spawn(yt-dlp) ─► info (-J) · descarga · progreso  │
 │                                                                              │
@@ -173,15 +173,17 @@ stateDiagram-v2
     Running --> Paused: SIGSTOP (download.pause)
     Paused --> Running: SIGCONT (download.resume)
     Running --> Completed: yt-dlp exit 0
-    Running --> Failed: error y retries = 3
-    Running --> Queued: error y retries < 3 (reintento)
+    Running --> Failed: error permanente o 5 intentos
+    Running --> Queued: error y retries < 5 (reintento con espera)
     Running --> Cancelled: download.cancel
     Completed --> [*]: registrar en historial (SQLite)
     Failed --> [*]: notificar download.failed
 ```
 
 - **Concurrencia**: máx. 3 tareas `Running` simultáneas (config `maxConcurrentDownloads`).
-- **Reintentos**: hasta 3 por tarea (`maxRetries`); al fallar se re-encola.
+  Una tarea en pausa cede su hueco a la siguiente.
+- **Reintentos**: hasta 5 intentos por tarea (`maxRetries`), con esperas de 5, 15,
+  45 y 120 s que no ocupan hueco. Los errores permanentes no se reintentan.
   Una tarea `Cancelled` **no** se reintenta (el evento de error del proceso
   terminado a propósito se ignora).
 - **Progreso**: el adaptador parsea el stdout de yt-dlp (`--newline` +
@@ -293,7 +295,7 @@ flowchart LR
 | 5/6 | Backup único (`*.mdc-backup`) y ediciones **idempotentes** en: `GlobalStates.qml` (propiedad de visibilidad), `IllogicalImpulseFamily.qml` (import + `PanelLoader`), `shell.qml` (`IpcHandler target "mediaDownloader"`) | ✅ re-ejecución detecta "ya contiene…" sin duplicar |
 | 6/6 | Lanza el backend, manda `ping` por stdin y valida `{"status":"ok"}` en stderr | ✅ `ytDlpVersion 2026.08.19` |
 
-Flags: `--no-integrate` (no tocar la config ii) · `--uninstall` (restaura backups y borra el módulo).
+Flags: `--no-integrate` (no tocar la config ii) · `--uninstall` (retira lo añadido y borra el módulo).
 
 ---
 
@@ -428,6 +430,6 @@ Repetida desde cero para confirmar que el script implementa la app de verdad:
 
 ```bash
 ./install.sh --uninstall
-# restaura GlobalStates.qml / IllogicalImpulseFamily.qml / shell.qml
-# desde sus backups (*.mdc-backup) y borra el módulo QML.
+# retira solo lo añadido a GlobalStates.qml / IllogicalImpulseFamily.qml /
+# shell.qml / BottomWidgetGroup.qml (conserva tus cambios) y borra el módulo QML.
 ```

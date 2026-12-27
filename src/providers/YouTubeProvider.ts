@@ -8,7 +8,8 @@ import { ProviderCapability, VideoFormat, AudioFormat } from "../types/index.js"
 import type { YtDlpAdapter } from "../adapters/YtDlpAdapter.js";
 
 const URL_PATTERNS = [
-  /(?:https?:\/\/)?(?:www\.)?youtube\.com\/watch\?v=[\w-]+/i,
+  /(?:https?:\/\/)?(?:www\.)?youtube\.com\/watch\?(?:[^#]*&)?v=[\w-]+/i,
+  /(?:https?:\/\/)?(?:www\.)?youtube\.com\/live\/[\w-]+/i,
   /(?:https?:\/\/)?(?:www\.)?youtube\.com\/embed\/[\w-]+/i,
   /(?:https?:\/\/)?(?:www\.)?youtube\.com\/v\/[\w-]+/i,
   /(?:https?:\/\/)?(?:www\.)?youtube\.com\/shorts\/[\w-]+/i,
@@ -48,22 +49,5 @@ export class YouTubeProvider extends BaseProvider {
 
   async getInfo(url: string, _options?: Partial<DownloadOptions>): Promise<MediaInfo> {
     return this.ytDlpAdapter.extractInfo(url);
-  }
-
-  buildDownloadArgs(options: DownloadOptions): string[] {
-    const args = super.buildDownloadArgs(options);
-
-    // YouTube-specific optimizations
-    if (!options.extractAudio) {
-      // Preferir MP4 contenedor para mejor compatibilidad
-      args.push("--merge-output-format", "mp4");
-    }
-
-    // Playlist handling
-    if (options.url.includes("playlist")) {
-      args.push("--yes-playlist");
-    }
-
-    return args;
   }
 }

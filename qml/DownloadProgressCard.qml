@@ -151,6 +151,7 @@ Item {
             StyledText {
                 Layout.fillWidth: true
                 text: root.task?.error ?? ""
+                textFormat: Text.PlainText
                 font.pixelSize: Appearance.font.pixelSize.small
                 color: Appearance.colors.colError
                 visible: root.task?.status === "failed" && (root.task?.error ?? "").length > 0

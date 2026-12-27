@@ -26,7 +26,8 @@ export class ConfigService {
    * Establece un valor.
    */
   set(key: string, value: string): void {
-    this.configRepo.set(key, value);
+    // Por IPC pueden llegar booleanos o números, que SQLite rechaza.
+    this.configRepo.set(key, String(value));
   }
 
   /**
@@ -34,7 +35,7 @@ export class ConfigService {
    */
   setMany(entries: Record<string, string>): void {
     for (const [key, value] of Object.entries(entries)) {
-      this.configRepo.set(key, value);
+      this.set(key, value);
     }
   }
 

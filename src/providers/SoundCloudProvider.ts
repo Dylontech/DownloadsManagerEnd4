@@ -48,10 +48,4 @@ export class SoundCloudProvider extends BaseProvider {
   async getInfo(url: string, _options?: Partial<DownloadOptions>): Promise<MediaInfo> {
     return this.ytDlpAdapter.extractInfo(url);
   }
-
-  buildDownloadArgs(options: DownloadOptions): string[] {
-    // SoundCloud es solo audio, forzamos extracción
-    const audioOptions = { ...options, extractAudio: true };
-    return super.buildDownloadArgs(audioOptions);
-  }
 }

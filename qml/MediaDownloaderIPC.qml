@@ -174,6 +174,11 @@ Singleton {
 
     function onSocketDown() {
         root.connecting = false;
+        // Sus respuestas ya no llegarán: sin esto la UI seguiría "analizando"
+        // hasta agotar el tiempo de espera.
+        for (const id of Object.keys(root.pendingRequests)) {
+            root.takePending(id)?.reject(new Error("Se perdió la conexión con el demonio de descargas"));
+        }
         if (!root.backendReady) return;
         root.backendReady = false;
         root.addLog("Desconectado del demonio", "warn");
@@ -245,21 +250,16 @@ Singleton {
                 params: params,
             };
 
-            root.pendingRequests[id] = { resolve, reject };
-
-            // El backend puede tardar hasta 45s analizando un enlace con
+                        // El backend puede tardar hasta 45s analizando un enlace con
             // yt-dlp; el cliente debe esperar más para recibir el error real
             // en vez de un "timed out" genérico.
             const timer = Qt.createQmlObject(
                 `import QtQuick; Timer { interval: ${root.requestTimeout}; repeat: false; onTriggered: {}}`,
                 root
             );
+            root.pendingRequests[id] = { resolve, reject, timer };
             timer.triggered.connect(() => {
-                if (root.pendingRequests[id]) {
-                    root.pendingRequests[id].reject(new Error(`Request "${method}" timed out`));
-                    delete root.pendingRequests[id];
-                }
-                timer.destroy();
+                root.takePending(id)?.reject(new Error(`Request "${method}" timed out`));
             });
             timer.start();
 
@@ -270,20 +270,22 @@ Singleton {
 
     // ─── Manejo de Respuestas ─────────────────────────────────────────────
 
+    /** Retira una request pendiente y libera su temporizador. */
+    function takePending(id) {
+        const pending = root.pendingRequests[id];
+        if (!pending) return null;
+        delete root.pendingRequests[id];
+        pending.timer.stop();
+        pending.timer.destroy();
+        return pending;
+    }
+
     function handleResponse(msg) {
-        const pending = root.pendingRequests[msg.id];
-        if (pending) {
-            pending.resolve(msg.result);
-            delete root.pendingRequests[msg.id];
-        }
+        root.takePending(msg.id)?.resolve(msg.result);
     }
 
     function handleErrorResponse(msg) {
-        const pending = root.pendingRequests[msg.id];
-        if (pending) {
-            pending.reject(new Error(msg.error?.message || "Unknown error"));
-            delete root.pendingRequests[msg.id];
-        }
+        root.takePending(msg.id)?.reject(new Error(msg.error?.message || "Unknown error"));
     }
 
     // ─── Manejo de Notificaciones ─────────────────────────────────────────

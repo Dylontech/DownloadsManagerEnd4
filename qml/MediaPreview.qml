@@ -137,7 +137,10 @@ Item {
                         { label: root.mediaInfo?.provider ?? "", icon: root.getProviderIcon() },
                         { label: formatCount === 1 ? Translation.tr("1 format")
                             : formatCount ? Translation.tr("%1 formats").arg(formatCount) : "" },
-                        { label: root.bestResolution() }
+                        { label: root.bestResolution() },
+                        { label: !root.mediaInfo?.isPlaylist ? ""
+                            : root.mediaInfo.playlistCount ? Translation.tr("Playlist: %1 items").arg(root.mediaInfo.playlistCount)
+                            : Translation.tr("Playlist") }
                     ]
 
                     delegate: Rectangle {

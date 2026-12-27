@@ -2,6 +2,8 @@
 // UrlValidator — Validación y sanitización de URLs
 // ============================================================================
 
+import { BlockList, isIP } from "node:net";
+
 const MAX_URL_LENGTH = 2048;
 
 /**
@@ -28,23 +30,28 @@ export function validateUrl(url: string): boolean {
   }
 }
 
+const PRIVATE_RANGES = new BlockList();
+for (const [net, prefix] of [
+  ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8],
+  ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.168.0.0", 16],
+] as const) {
+  PRIVATE_RANGES.addSubnet(net, prefix, "ipv4");
+}
+for (const [net, prefix] of [["::", 128], ["::1", 128], ["fc00::", 7], ["fe80::", 10]] as const) {
+  PRIVATE_RANGES.addSubnet(net, prefix, "ipv6");
+}
+
 /**
  * Verifica si el host es una IP/rango privado o localhost.
  */
 function isPrivateHost(hostname: string): boolean {
-  // Localhost
-  if (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1") return true;
+  const host = hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (host === "localhost" || host.endsWith(".localhost")) return true;
 
-  // IPs privadas (IPv4)
-  const ipv4Match = hostname.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
-  if (ipv4Match) {
-    const [_, a, b] = ipv4Match.map(Number);
-    if (a === 10) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-  }
-
-  return false;
+  const family = isIP(host);
+  if (family === 0) return false;
+  // BlockList compara también las IPv4 escritas como ::ffff:a.b.c.d
+  return PRIVATE_RANGES.check(host, family === 6 ? "ipv6" : "ipv4");
 }
 
 /**

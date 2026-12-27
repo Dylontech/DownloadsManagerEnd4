@@ -49,9 +49,4 @@ export class BandcampProvider extends BaseProvider {
   async getInfo(url: string, _options?: Partial<DownloadOptions>): Promise<MediaInfo> {
     return this.ytDlpAdapter.extractInfo(url);
   }
-
-  buildDownloadArgs(options: DownloadOptions): string[] {
-    const audioOptions = { ...options, extractAudio: true };
-    return super.buildDownloadArgs(audioOptions);
-  }
 }

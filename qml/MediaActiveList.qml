@@ -22,7 +22,8 @@ Item {
 
     property var activeTasks: ({})
     property var activeTaskIds: []
-    readonly property int count: root.activeTaskIds.length
+    // Las fallidas se muestran con su motivo, pero no cuentan como activas.
+    readonly property int count: root.activeTaskIds.filter(id => root.activeTasks[id]?.status !== "failed").length
     property bool loaded: false
 
     property string emptyHint: ""
@@ -37,9 +38,9 @@ Item {
             .then((tasks) => {
                 const map = {};
                 for (const t of tasks) {
-                    // El historial y las tarjetas se ocupan de los estados
-                    // terminales: aquí solo interesa lo que sigue vivo.
-                    if (["running", "paused", "queued"].includes(t.status)) {
+                    // Lo completado va al historial. Lo fallido se queda aquí
+                    // hasta que el usuario lo quite: si no, no vería el motivo.
+                    if (["running", "paused", "queued", "failed"].includes(t.status)) {
                         map[t.id] = t;
                     }
                 }
@@ -63,7 +64,7 @@ Item {
     function updateStatus(taskId, status) {
         const task = root.activeTasks[taskId];
 
-        if (status === "completed" || status === "failed" || status === "cancelled") {
+        if (status === "completed" || status === "cancelled") {
             // Se deja pasar el ciclo actual para que la tarjeta pueda pintar su
             // estado final antes de desaparecer.
             Qt.callLater(() => {
@@ -96,6 +97,10 @@ Item {
             root.updateTask(taskId, { progress });
         }
 
+        function onDownloadFailed(taskId, error) {
+            root.updateTask(taskId, { error });
+        }
+
         function onDownloadStatus(taskId, status) {
             root.updateStatus(taskId, status);
         }
@@ -125,7 +130,7 @@ Item {
 
     DownloadEmptyState {
         anchors.fill: parent
-        visible: root.count === 0
+        visible: root.activeTaskIds.length === 0
         icon: "downloading"
         title: Translation.tr("No active downloads")
         hint: root.emptyHint

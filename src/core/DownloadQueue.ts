@@ -27,10 +27,19 @@ export interface QueuePersistence {
   remove(taskId: string): void;
 }
 
+/** Espera antes de cada reintento; el último valor se repite si hay más. */
+const RETRY_DELAYS_MS = [5_000, 15_000, 45_000, 120_000];
+
+/** Errores que no se arreglan esperando: se informan de inmediato. */
+const PERMANENT_ERROR =
+  /unsupported url|requested format is not available|video unavailable|private video|not a bot|file name too long|supported filetypes for thumbnail|ENOENT/i;
+
 export class DownloadQueue extends EventEmitter {
   private tasks: Map<string, DownloadTask> = new Map();
   private queueOrder: string[] = [];
   private activeTaskIds: Set<string> = new Set();
+  /** Tareas en cola que esperan su próximo reintento. */
+  private retryTimers: Map<string, NodeJS.Timeout> = new Map();
   private maxConcurrent: number;
   private ytDlpAdapter: YtDlpAdapter;
   private persistence?: QueuePersistence;
@@ -63,7 +72,8 @@ export class DownloadQueue extends EventEmitter {
     this.ytDlpAdapter.on("completed", ({ taskId, filePath, fileSize }) => {
       this.releaseSlot(taskId);
       const task = this.tasks.get(taskId);
-      if (task) {
+      // Pudo terminar justo mientras se cancelaba.
+      if (task && task.status !== TaskStatus.Cancelled) {
         const previous = task.status;
         task.status = TaskStatus.Completed;
         task.completedAt = Date.now();
@@ -76,7 +86,7 @@ export class DownloadQueue extends EventEmitter {
       }
     });
 
-    this.ytDlpAdapter.on("error", ({ taskId, error }) => {
+    this.ytDlpAdapter.on("error", ({ taskId, error, exitCode }) => {
       this.releaseSlot(taskId);
       const task = this.tasks.get(taskId);
       if (!task) return;
@@ -90,10 +100,14 @@ export class DownloadQueue extends EventEmitter {
       task.error = error;
       task.retries++;
 
+      // yt-dlp sale con código 2 cuando los argumentos no son válidos.
+      const permanent = exitCode === 2 || PERMANENT_ERROR.test(error);
+
       // Reintentar si es posible
-      if (task.retries < task.maxRetries) {
+      if (!permanent && task.retries < task.maxRetries) {
         this.retryTask(task, previous);
       } else {
+        this.ytDlpAdapter.cleanupTemp(task);
         this.persist(task);
         this.emit("task.status", taskId, TaskStatus.Failed, previous);
         this.emit("queue.error", taskId, error);
@@ -118,20 +132,12 @@ export class DownloadQueue extends EventEmitter {
     const task = this.tasks.get(taskId);
     if (!task) return false;
 
-    const wasActive = this.activeTaskIds.has(taskId);
-    if (wasActive) {
-      this.ytDlpAdapter.cancelDownload(taskId);
-    }
-
+    this.stopTask(task);
     this.tasks.delete(taskId);
     this.queueOrder = this.queueOrder.filter((id) => id !== taskId);
-    this.releaseSlot(taskId);
     this.persistence?.remove(taskId);
     this.emit("task.removed", taskId);
-
-    if (wasActive) {
-      this.processNext();
-    }
+    this.processNext();
     return true;
   }
 
@@ -145,6 +151,9 @@ export class DownloadQueue extends EventEmitter {
       task.status = TaskStatus.Paused;
       this.persist(task);
       this.emit("task.status", taskId, TaskStatus.Paused, prev);
+      // En pausa no ocupa hueco: que avance la siguiente.
+      this.releaseSlot(taskId);
+      this.processNext();
     }
     return paused;
   }
@@ -156,6 +165,9 @@ export class DownloadQueue extends EventEmitter {
     const resumed = this.ytDlpAdapter.resumeDownload(taskId);
     if (resumed) {
       const prev = task.status;
+      // Reanudar es inmediato aunque supere el límite por un momento: no se
+      // lanzará otra hasta que quede un hueco libre.
+      this.activeTaskIds.add(taskId);
       task.status = TaskStatus.Running;
       this.persist(task);
       this.emit("task.status", taskId, TaskStatus.Running, prev);
@@ -174,20 +186,12 @@ export class DownloadQueue extends EventEmitter {
       return false;
     }
 
-    const wasActive = this.activeTaskIds.has(taskId);
-    if (wasActive) {
-      this.ytDlpAdapter.cancelDownload(taskId);
-    }
-
+    this.stopTask(task);
     const prev = task.status;
     task.status = TaskStatus.Cancelled;
-    this.releaseSlot(taskId);
     this.persist(task);
     this.emit("task.status", taskId, TaskStatus.Cancelled, prev);
-
-    if (wasActive) {
-      this.processNext();
-    }
+    this.processNext();
     return true;
   }
 
@@ -252,16 +256,16 @@ export class DownloadQueue extends EventEmitter {
   private persist(task: DownloadTask): void {
     if (!this.persistence) return;
 
-    if (
-      task.status === TaskStatus.Completed ||
-      task.status === TaskStatus.Cancelled ||
-      task.status === TaskStatus.Failed
-    ) {
-      this.persistence.remove(task.id);
-      return;
-    }
-
+    // Un fallo de disco no debe interrumpir la cola ni tumbar el demonio.
     try {
+      if (
+        task.status === TaskStatus.Completed ||
+        task.status === TaskStatus.Cancelled ||
+        task.status === TaskStatus.Failed
+      ) {
+        this.persistence.remove(task.id);
+        return;
+      }
       this.persistence.upsert(task);
     } catch (err) {
       console.error("[DownloadQueue] No se pudo persistir la tarea:", err);
@@ -341,7 +345,7 @@ export class DownloadQueue extends EventEmitter {
   private findNextQueued(): DownloadTask | undefined {
     for (const id of this.queueOrder) {
       const task = this.tasks.get(id);
-      if (task?.status === TaskStatus.Queued) {
+      if (task?.status === TaskStatus.Queued && !this.retryTimers.has(id)) {
         return task;
       }
     }
@@ -352,13 +356,43 @@ export class DownloadQueue extends EventEmitter {
     task.status = TaskStatus.Queued;
     task.error = undefined;
     this.persist(task);
+
+    // Reintentar al instante agotaba todos los intentos en milisegundos: un
+    // corte de red (o arrancar sin conexión) perdía la descarga.
+    const delay = RETRY_DELAYS_MS[Math.min(task.retries, RETRY_DELAYS_MS.length) - 1];
+    this.retryTimers.set(
+      task.id,
+      setTimeout(() => {
+        this.retryTimers.delete(task.id);
+        this.processNext();
+      }, delay)
+    );
+
     this.emit("task.status", task.id, TaskStatus.Queued, previous);
+    // La espera no ocupa hueco: que avance el resto de la cola.
     this.processNext();
+  }
+
+  /** Detiene lo que haya en marcha para la tarea y descarta lo descargado. */
+  private stopTask(task: DownloadTask): void {
+    this.clearRetry(task.id);
+    this.releaseSlot(task.id);
+    // Si hay proceso, el adaptador limpia cuando termina de morir.
+    if (!this.ytDlpAdapter.cancelDownload(task.id)) {
+      this.ytDlpAdapter.cleanupTemp(task);
+    }
+  }
+
+  private clearRetry(taskId: string): void {
+    clearTimeout(this.retryTimers.get(taskId));
+    this.retryTimers.delete(taskId);
   }
 
   // ─── Limpieza ──────────────────────────────────────────────────────────
 
   destroy(): void {
+    for (const timer of this.retryTimers.values()) clearTimeout(timer);
+    this.retryTimers.clear();
     this.ytDlpAdapter.removeAllListeners();
     this.ytDlpAdapter.killAll();
     this.tasks.clear();

@@ -93,6 +93,9 @@ export class SocketTransport implements ITransport {
 
     this.server.on("error", (err: Error) => {
       console.error("[MediaDownloadCenter] Socket server error:", err.message);
+      // Sin socket el demonio quedaría vivo pero inalcanzable: cerrar en orden
+      // y que systemd lo reinicie (Restart=always).
+      if (!this.listening) process.kill(process.pid, "SIGTERM");
     });
 
     this.server.listen(this.socketPath, () => {

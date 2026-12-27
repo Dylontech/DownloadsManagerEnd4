@@ -146,7 +146,7 @@ Pipeline idempotente de **7 pasos**, con backups `*.mdc-backup` antes de tocar n
 
 ```bash
 ./install.sh --no-integrate   # Instala sin tocar tu configuración de QuickShell
-./install.sh --uninstall      # Revierte todo (módulos, servicio, atajo, backups)
+./install.sh --uninstall      # Retira lo que añadió, sin tocar tus otros cambios
 ```
 
 ---
@@ -346,9 +346,10 @@ yt-dlp -f "best[height<=720]" -o "/tmp/test.mp4" "https://www.youtube.com/watch?
 
 <br>
 
-Si la descarga se cancela o la app se cierra a mitad, yt‑dlp deja el archivo
-como `Nombre.mp4.part`: es el trozo descargado, no un vídeo reproducible.
-Vuelve a lanzar la misma descarga y yt‑dlp reanuda desde ese `.part`.
+Mientras se descarga, los archivos parciales viven en una carpeta oculta
+`.mdc-tmp-<id>` dentro de tu carpeta de descargas, y el vídeo solo aparece fuera
+cuando está completo. Si el demonio se reinicia, continúa desde ahí; si cancelas
+la descarga, la carpeta se borra.
 
 La barra de progreso debe ir avanzando; si se quedaba fija en 0 % era un fallo
 corregido del adaptador (faltaba `--progress`), y al cancelar la descarga se
@@ -558,6 +559,7 @@ npm run build    # Compilar TypeScript → dist/
 npm run start    # Iniciar backend (modo --stdio, sin demonio)
 npm run dev      # Desarrollo con hot-reload (tsx watch)
 npm run clean    # Limpiar la carpeta dist/
+npm test         # Pruebas del backend
 ```
 
 Con `npm start` el backend arranca su propio proceso; para el modo demonio real:

@@ -23,11 +23,15 @@ import { QueueRepository, type PersistedQueueRow } from "./db/QueueRepository.js
 import { HistoryService } from "./services/HistoryService.js";
 import { ConfigService } from "./services/ConfigService.js";
 import { createAllProviders } from "./providers/index.js";
-import { TaskStatus, type DownloadTask } from "./types/index.js";
+import { notify } from "./utils/notify.js";
+import { AudioFormat, ProviderCapability, TaskStatus, VideoFormat, type DownloadTask } from "./types/index.js";
 
 // ─── Configuración Global ──────────────────────────────────────────────────
 
-const DATA_DIR = join(homedir(), ".local", "share", "media-download-center");
+// MDC_DATA_DIR permite aislar la base de datos (smoke test, pruebas): un segundo
+// backend sobre los datos reales vaciaría y relanzaría la cola del demonio.
+const DATA_DIR =
+  process.env.MDC_DATA_DIR || join(homedir(), ".local", "share", "media-download-center");
 if (!existsSync(DATA_DIR)) {
   mkdirSync(DATA_DIR, { recursive: true });
 }
@@ -57,6 +61,7 @@ Opciones:
 
 Variables:
   XDG_RUNTIME_DIR     Directorio del socket por defecto.
+  MDC_DATA_DIR        Directorio de la base de datos.
 `;
 
 interface RunMode {
@@ -168,8 +173,9 @@ async function main(): Promise<void> {
   applyConcurrency();
 
   // ── Recuperar la cola de un arranque anterior ──
-  // Se re-encolan las descargas que quedaron a medias ANTES de aceptar
-  // clientes, de modo que continúen aunque no haya ninguna UI abierta.
+  // Se re-encolan las descargas que quedaron a medias, de modo que continúen
+  // aunque no haya ninguna UI abierta. Se invoca al final, con los listeners ya
+  // registrados: si no, una que terminara enseguida no llegaría al historial.
   const recoverQueue = (): number => {
     let rows: PersistedQueueRow[] = [];
     try {
@@ -203,9 +209,13 @@ async function main(): Promise<void> {
     }
     return restored;
   };
-  recoverQueue();
-
-  const ytDlpVersion = await downloadManager.ytDlpAdapter.getVersion();
+  const [ytDlpVersion, hasMutagen] = await Promise.all([
+    downloadManager.ytDlpAdapter.getVersion(),
+    downloadManager.ytDlpAdapter.detectMutagen(),
+  ]);
+  if (!hasMutagen) {
+    console.warn("[MediaDownloadCenter] Sin mutagen: FLAC/OPUS/OGG se guardarán sin miniatura (sudo pacman -S python-mutagen)");
+  }
   console.log(`[MediaDownloadCenter] yt-dlp version: ${ytDlpVersion}`);
   console.log(`[MediaDownloadCenter] Providers loaded: ${providers.length}`);
   console.log(`[MediaDownloadCenter] Data directory: ${DATA_DIR}`);
@@ -287,13 +297,23 @@ async function main(): Promise<void> {
     const config = configService.getAll();
     const p = params as NonNullable<typeof params>;
 
+    // SoundCloud y Bandcamp no tienen vídeo: filtrar por altura o pedir un
+    // contenedor de vídeo haría fallar la descarga.
+    const provider = downloadManager.detectProvider(p.url);
+    const audioOnly = !!provider && !provider.capabilities.includes(ProviderCapability.Video);
+    const extractAudio = audioOnly || (p.extractAudio ?? false);
+    const allowed: string[] = Object.values(extractAudio ? AudioFormat : VideoFormat);
+    const format = p.format && allowed.includes(p.format)
+      ? p.format
+      : extractAudio ? config.defaultAudioFormat : config.defaultVideoFormat;
+
     const task = await downloadManager.startDownload({
       url: p.url,
-      format: (p.format as any) || config.defaultVideoFormat,
+      format: format as VideoFormat | AudioFormat,
       quality: (p.quality as any) || config.defaultQuality,
-      extractAudio: p.extractAudio ?? false,
-      outputPath: p.outputPath || configService.getDownloadPath(),
-      filename: p.filename,
+      extractAudio,
+      outputPath: p.outputPath?.replace(/^~(?=\/|$)/, homedir()) || configService.getDownloadPath(),
+      filename: p.filename?.replace(/^\/+/, ""),
       downloadSubtitles: p.downloadSubtitles ?? config.autoDownloadSubtitles,
       subtitleLanguages: p.subtitleLanguages || config.defaultSubtitleLanguages,
       downloadThumbnail: p.downloadThumbnail ?? config.autoDownloadThumbnail,
@@ -404,6 +424,9 @@ async function main(): Promise<void> {
         } catch (err) {
           console.error("[MediaDownloadCenter] Error recording history:", err);
         }
+        if (configService.getAll().enableNotifications) {
+          notify("Descarga completada", task.mediaInfo?.title || task.options.url);
+        }
         server.sendNotification("download.completed", {
           taskId,
           title: task.mediaInfo?.title || "",
@@ -414,6 +437,9 @@ async function main(): Promise<void> {
 
     if (status === TaskStatus.Failed) {
       const task = downloadManager.getTask(taskId);
+      if (task && configService.getAll().enableNotifications) {
+        notify("Descarga fallida", `${task.mediaInfo?.title || task.options.url}\n${task.error ?? ""}`, "critical");
+      }
       server.sendNotification("download.failed", {
         taskId,
         error: task?.error || "Unknown error",
@@ -516,6 +542,7 @@ async function main(): Promise<void> {
       ? `[MediaDownloadCenter] Daemon escuchando en ${mode.socketPath}`
       : "[MediaDownloadCenter] Starting IPC server (modo stdio)..."
   );
+  recoverQueue();
   server.start();
 
   if (!mode.daemon) {

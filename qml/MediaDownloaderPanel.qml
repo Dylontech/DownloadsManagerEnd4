@@ -41,6 +41,7 @@ Item {
     property int maxConcurrent: 3
     property bool autoThumbnail: true
     property bool autoSubtitles: false
+    property bool notifications: true
     property string cookiesFromBrowser: ""
     property string cookiesFile: ""
 
@@ -234,6 +235,17 @@ Item {
                                         root.ipc.setConfig("auto_download_subtitles", checked ? "true" : "false");
                                     }
                                 }
+
+                                ConfigSwitch {
+                                    Layout.fillWidth: true
+                                    text: Translation.tr("Desktop notifications")
+                                    checked: root.notifications
+                                    onCheckedChanged: {
+                                        if (checked === root.notifications) return;
+                                        root.notifications = checked;
+                                        root.ipc.setConfig("enable_notifications", checked ? "true" : "false");
+                                    }
+                                }
                             }
 
                             // ─── Cookies ──────────────────────────────
@@ -422,6 +434,7 @@ Item {
                     root.maxConcurrent = config.maxConcurrentDownloads || 3;
                     root.autoThumbnail = config.autoDownloadThumbnail !== false;
                     root.autoSubtitles = config.autoDownloadSubtitles === true;
+                    root.notifications = config.enableNotifications !== false;
                     root.cookiesFromBrowser = config.cookiesFromBrowser || "";
                     root.cookiesFile = config.cookiesFile || "";
                 }

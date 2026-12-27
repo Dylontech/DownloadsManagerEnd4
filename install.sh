@@ -90,6 +90,20 @@ insert_before_last_brace() {
         }' "$file" > "${file}.tmp" && mv "${file}.tmp" "$file"
 }
 
+# Deshace las ediciones del paso 5 en un archivo de QuickShell
+remove_integration() {
+    # -z trata el archivo como una sola línea para poder quitar bloques enteros
+    sed -i -z -E \
+        -e 's|\n    // ── Media Download Center \(añadido por install\.sh\) ──\n    IpcHandler \{\n        target: "mediaDownloader"(\n( {8}[^\n]*)?)*\n    \}||' \
+        -e 's|\n +\{\n +"type": "mediaDownloader",[^}]*\},||' \
+        -e 's|\n +property bool mediaDownloaderFloatingOpen: false||' \
+        -e 's|\nimport qs\.modules\.ii\.mediaDownloader||' \
+        -e 's|\n +PanelLoader \{ component: MediaDownloaderFloating \{\} \}||' \
+        -e 's|currentIndex: tabButtons\.count > root\.selectedTab \? root\.selectedTab : 0|currentIndex: root.selectedTab|' \
+        -e 's|\n +id: tabButtons(\n +model: root\.tabs)|\1|' \
+        "$1"
+}
+
 # ─── Desinstalación ─────────────────────────────────────────────────────────
 do_uninstall() {
     log_step "Desinstalando Media Download Center"
@@ -100,12 +114,21 @@ do_uninstall() {
     local f
     for f in GlobalStates.qml panelFamilies/IllogicalImpulseFamily.qml shell.qml modules/ii/sidebarRight/BottomWidgetGroup.qml; do
         local full="${QS_CONFIG_DIR}/${f}"
-        if [ -f "${full}${BACKUP_SUFFIX}" ]; then
-            cp "${full}${BACKUP_SUFFIX}" "$full"
-            log_ok "Restaurado: ${full} (desde backup)"
-        elif [ -f "$full" ]; then
-            sed -i '/[Mm]edia[Dd]ownloader/d' "$full"
-            log_warn "Sin backup — líneas de mediaDownloader eliminadas de ${full}"
+        [ -f "$full" ] || continue
+
+        # Se quita solo lo que añadió este script. Restaurar el backup perdería
+        # los cambios hechos en el archivo después de instalar.
+        remove_integration "$full"
+        if grep -qi "mediaDownloader" "$full"; then
+            log_warn "Quedan referencias a mediaDownloader en ${full}: revísalas a mano"
+        else
+            log_ok "Integración retirada de ${full}"
+        fi
+
+        if cmp -s "$full" "${full}${BACKUP_SUFFIX}"; then
+            rm -f "${full}${BACKUP_SUFFIX}"
+        elif [ -f "${full}${BACKUP_SUFFIX}" ]; then
+            log_info "Contiene cambios posteriores a la instalación; el original sigue en ${full}${BACKUP_SUFFIX}"
         fi
     done
 
@@ -164,6 +187,10 @@ HAS_ERRORS=false
 check_cmd "node"   "sudo pacman -S nodejs  |  brew install node  |  winget install OpenJS.NodeJS"  || HAS_ERRORS=true
 check_cmd "npm"    "sudo pacman -S npm     |  brew install npm   |  winget install OpenJS.NodeJS"  || HAS_ERRORS=true
 check_cmd "yt-dlp" "sudo pacman -S yt-dlp  |  pip install yt-dlp |  brew install yt-dlp"          || HAS_ERRORS=true
+
+if command -v yt-dlp &>/dev/null && ! { yt-dlp -v 2>&1 || true; } | grep -q 'Optional libraries:.*mutagen'; then
+    log_warn "Sin mutagen: FLAC, OPUS y OGG se guardarán sin miniatura (opcional: sudo pacman -S python-mutagen)"
+fi
 
 if command -v node &>/dev/null; then
     NODE_VER=$(node --version)
@@ -434,6 +461,10 @@ EOF
   "Queued": "En cola",
   "Running": "En curso",
   "Paused": "En pausa",
+  "Failed": "Fallida",
+  "Playlist": "Lista",
+  "Playlist: %1 items": "Lista: %1 elementos",
+  "Desktop notifications": "Notificaciones de escritorio",
   "No active downloads": "No hay descargas activas",
   "Paste a link to download...": "Pega un enlace para descargar...",
   "Paste a link to start downloading": "Pega un enlace para empezar a descargar",
@@ -513,8 +544,17 @@ else
     log_ok "Unidad instalada → ${UNIT_FILE}"
 
     systemctl --user daemon-reload
-    if systemctl --user enable --now "$UNIT_NAME" 2>/dev/null; then
-        log_ok "Servicio habilitado y arrancado (${UNIT_NAME})"
+    # `enable --now` no reinicia un servicio ya activo: al actualizar seguiría
+    # corriendo el código anterior. Las descargas en curso se recuperan solas.
+    if systemctl --user enable "$UNIT_NAME" 2>/dev/null \
+        && systemctl --user restart "$UNIT_NAME" 2>/dev/null; then
+        log_ok "Servicio habilitado y (re)iniciado (${UNIT_NAME})"
+
+        # El demonio tarda un momento en abrir el socket
+        for _ in {1..20}; do
+            [ -S "$SOCKET_PATH" ] && break
+            sleep 0.5
+        done
     else
         log_warn "No se pudo activar el servicio. ¿Existe una sesión systemd de usuario?"
         log_warn "Prueba a mano: systemctl --user enable --now ${UNIT_NAME}"
@@ -560,7 +600,11 @@ fi
 # ═════════════════════════════════════════════════════════════════════════
 log_step "7/7 — Smoke test del backend (ping JSON-RPC)"
 
-SMOKE_OUTPUT="$(printf '{"jsonrpc":"2.0","id":1,"method":"ping"}\n' | node "${REPO_DIR}/dist/index.js" 2>&1 >/dev/null || true)"
+# Base de datos temporal: con la real, esta segunda instancia vaciaría la cola
+# del demonio y relanzaría sus descargas por duplicado.
+SMOKE_DATA_DIR="$(mktemp -d)"
+SMOKE_OUTPUT="$(printf '{"jsonrpc":"2.0","id":1,"method":"ping"}\n' | MDC_DATA_DIR="$SMOKE_DATA_DIR" node "${REPO_DIR}/dist/index.js" 2>&1 >/dev/null || true)"
+rm -rf "$SMOKE_DATA_DIR"
 
 if echo "$SMOKE_OUTPUT" | grep -q '"id":1' && echo "$SMOKE_OUTPUT" | grep -q '"status":"ok"'; then
     YTDLP_VER_SMOKED="$(echo "$SMOKE_OUTPUT" | grep -o '"ytDlpVersion":"[^"]*"' | head -1)"

@@ -9,7 +9,8 @@ import type { ProviderInfo, MediaInfo, DownloadOptions } from "../types/index.js
  * Cada provider es responsable de:
  * 1. Detectar si una URL le pertenece (match)
  * 2. Extraer información del media (getInfo)
- * 3. Proporcionar argumentos específicos para yt-dlp (buildDownloadArgs)
+ *
+ * Los argumentos de yt-dlp los construye únicamente YtDlpAdapter.
  */
 export interface IProvider {
   /** Información estática del proveedor */
@@ -26,12 +27,6 @@ export interface IProvider {
    * Internamente usa YtDlpAdapter para obtener los datos.
    */
   getInfo(url: string, options?: Partial<DownloadOptions>): Promise<MediaInfo>;
-
-  /**
-   * Construye los argumentos específicos para yt-dlp.
-   * Cada provider puede añadir flags particulares (ej: --extract-audio, --embed-thumbnail).
-   */
-  buildDownloadArgs(options: DownloadOptions): string[];
 }
 
 /**

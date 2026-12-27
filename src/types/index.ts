@@ -96,6 +96,8 @@ export interface MediaInfo {
   viewCount?: number;
   likeCount?: number;
   isLive?: boolean;
+  isPlaylist?: boolean;
+  playlistCount?: number; // desconocido en algunos servicios
   formats: FormatInfo[];
   subtitles: SubtitleInfo[];
   chapters?: ChapterInfo[];
@@ -266,7 +268,4 @@ export interface IProvider {
 
   /** Extrae información del media desde la URL */
   getInfo(url: string, options?: Partial<DownloadOptions>): Promise<MediaInfo>;
-
-  /** Prepara los args de yt-dlp para este provider */
-  buildDownloadArgs(options: DownloadOptions): string[];
 }
