@@ -234,7 +234,7 @@ touch ~/.config/quickshell/ii/shell.qml
 | Pestaña | Función |
 |---------|---------|
 | **Cola** | Descargas en progreso, pausadas y en cola |
-| **Historial** | Todas las descargas completadas, con buscador |
+| **Historial** | Todas las descargas completadas, con buscador. Pulsa una fila para abrir el archivo, o «Abrir con» para elegir la aplicación (y recordarla, por separado para vídeo y audio). Avisa si el archivo ya no está en el disco |
 | **Favoritos** | Descargas marcadas como favoritas |
 | **Ajustes** | Ruta de destino, concurrencia, miniaturas, subtítulos y cookies (anti‑bot) |
 | **Registros** | Mensajes de conexión y errores |

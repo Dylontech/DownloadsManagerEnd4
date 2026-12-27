@@ -2,6 +2,7 @@
 // HistoryService — Lógica de negocio para el historial
 // ============================================================================
 
+import { existsSync } from "node:fs";
 import { HistoryRepository } from "../db/HistoryRepository.js";
 import type { HistoryEntry, DownloadTask } from "../types/index.js";
 
@@ -38,21 +39,21 @@ export class HistoryService {
    * Lista el historial reciente.
    */
   listRecent(limit = 50, offset = 0): HistoryEntry[] {
-    return this.historyRepo.listAll(limit, offset);
+    return this.withFileState(this.historyRepo.listAll(limit, offset));
   }
 
   /**
    * Lista favoritos.
    */
   listFavorites(limit = 50, offset = 0): HistoryEntry[] {
-    return this.historyRepo.listFavorites(limit, offset);
+    return this.withFileState(this.historyRepo.listFavorites(limit, offset));
   }
 
   /**
    * Busca en el historial.
    */
   search(query: string): HistoryEntry[] {
-    return this.historyRepo.search(query);
+    return this.withFileState(this.historyRepo.search(query));
   }
 
   /**
@@ -81,5 +82,10 @@ export class HistoryService {
    */
   count(): number {
     return this.historyRepo.count();
+  }
+
+  /** Indica en cada entrada si su archivo sigue en el disco. */
+  private withFileState(entries: HistoryEntry[]): HistoryEntry[] {
+    return entries.map((entry) => ({ ...entry, fileExists: existsSync(entry.filePath) }));
   }
 }

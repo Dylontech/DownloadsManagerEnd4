@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, mkdirSync, existsSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { YtDlpAdapter } from "../src/adapters/YtDlpAdapter.js";
 import { DownloadQueue } from "../src/core/DownloadQueue.js";
+import { AppDatabase } from "../src/db/Database.js";
+import { HistoryRepository } from "../src/db/HistoryRepository.js";
 import { createAllProviders } from "../src/providers/index.js";
+import { HistoryService } from "../src/services/HistoryService.js";
 import { TaskStatus, type DownloadTask } from "../src/types/index.js";
 import { validateUrl } from "../src/utils/UrlValidator.js";
 
@@ -158,4 +161,26 @@ test("un fallo al persistir no detiene la cola", (t) => {
   queue.enqueue(task("b"));
   adapter.emit("completed", { taskId: "a", filePath: "", fileSize: 0 });
   assert.deepEqual(adapter.started, ["a", "b"]);
+});
+
+test("el historial detecta los archivos que ya no están en el disco", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mdc-test-"));
+  const db = new AppDatabase(join(dir, "data.db"));
+  const history = new HistoryService(new HistoryRepository(db));
+  const filePath = join(dir, "vídeo ＂raro＂ 100%.mp4");
+  writeFileSync(filePath, "x");
+  history.recordDownload({ ...task("a"), status: TaskStatus.Completed, filePath });
+  const [{ id }] = history.listRecent();
+  history.toggleFavorite(id);
+  const states = () => [history.listRecent(), history.listFavorites(), history.search("youtu")]
+    .map((entries) => entries[0].fileExists);
+
+  assert.deepEqual(states(), [true, true, true]);
+  rmSync(filePath);
+  assert.deepEqual(states(), [false, false, false]);
+  writeFileSync(filePath, "x");
+  assert.deepEqual(states(), [true, true, true]);
+
+  db.close();
+  rmSync(dir, { recursive: true });
 });

@@ -208,6 +208,8 @@ export interface HistoryEntry {
   isFavorite: boolean;
   createdAt: number;
   completedAt?: number;
+  /** Calculado al consultar, no se guarda: el archivo puede borrarse por fuera. */
+  fileExists?: boolean;
 }
 
 // ─── Configuración ─────────────────────────────────────────────────────────
