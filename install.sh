@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Media Download Center v1.0 — Script de instalación
+# Media Download Center — Script de instalación
 # =============================================================================
 # Centro de descargas multimedia para Hyprland + QuickShell (Illogical-Impulse)
 #
@@ -90,6 +90,16 @@ insert_before_last_brace() {
         }' "$file" > "${file}.tmp" && mv "${file}.tmp" "$file"
 }
 
+# sed no falla si no encuentra dónde insertar: comprobar que el texto está
+check_added() {
+    local text="$1" file="$2" what="$3"
+    if grep -q "$text" "$file"; then
+        log_ok "$(basename "$file") → ${what}"
+    else
+        log_warn "$(basename "$file"): no se encontró dónde insertar (${what}); la ventana flotante no funcionará"
+    fi
+}
+
 # Deshace las ediciones del paso 5 en un archivo de QuickShell
 remove_integration() {
     # -z trata el archivo como una sola línea para poder quitar bloques enteros
@@ -173,7 +183,7 @@ done
 # ═════════════════════════════════════════════════════════════════════════════
 echo -e "${CYAN}"
 echo "  ╔══════════════════════════════════════════════════╗"
-echo "  ║         Media Download Center — v1.1             ║"
+echo "  ║              Media Download Center               ║"
 echo "  ║          Instalación / Actualización             ║"
 echo "  ╚══════════════════════════════════════════════════╝"
 echo -e "${NC}"
@@ -347,7 +357,7 @@ else
         log_ok "GlobalStates.qml ya contiene mediaDownloaderFloatingOpen"
     else
         sed -i '/property bool mediaControlsOpen: false/a\    property bool mediaDownloaderFloatingOpen: false' "$GLOBAL_STATES"
-        log_ok "GlobalStates.qml → property mediaDownloaderFloatingOpen añadida"
+        check_added "mediaDownloaderFloatingOpen" "$GLOBAL_STATES" "property mediaDownloaderFloatingOpen añadida"
     fi
 
     # 5b — Import + PanelLoader en IllogicalImpulseFamily.qml
@@ -355,14 +365,17 @@ else
         log_ok "IllogicalImpulseFamily.qml ya importa el módulo"
     else
         sed -i '/import qs.modules.ii.mediaControls/a\import qs.modules.ii.mediaDownloader' "$FAMILY"
-        log_ok "IllogicalImpulseFamily.qml → import añadido"
+        check_added "qs.modules.ii.mediaDownloader" "$FAMILY" "import añadido"
     fi
 
     if grep -q "MediaDownloaderFloating" "$FAMILY"; then
         log_ok "IllogicalImpulseFamily.qml ya registra MediaDownloaderFloating"
+    elif ! grep -q "qs.modules.ii.mediaDownloader" "$FAMILY"; then
+        # Sin el import, el PanelLoader impediría cargar QuickShell entero.
+        log_warn "PanelLoader omitido: falta el import en ${FAMILY}"
     else
         sed -i '/PanelLoader { component: MediaControls {} }/a\    PanelLoader { component: MediaDownloaderFloating {} }' "$FAMILY"
-        log_ok "IllogicalImpulseFamily.qml → PanelLoader añadido"
+        check_added "MediaDownloaderFloating" "$FAMILY" "PanelLoader añadido"
     fi
 
     # 5c — IpcHandler en shell.qml (qs -c ii ipc call mediaDownloader toggle)
@@ -479,6 +492,7 @@ EOF
   "Paste a link to start downloading": "Pega un enlace para empezar a descargar",
   "Search history...": "Buscar en historial...",
   "No longer on disk": "Ya no está descargado",
+  "Show more": "Mostrar más",
   "Open with": "Abrir con",
   "Open folder": "Abrir carpeta",
   "Download again": "Volver a descargar",

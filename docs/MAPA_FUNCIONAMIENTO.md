@@ -142,7 +142,7 @@ línea que no empezara por `{` (heartbeat `HEARTBEAT`, trazas de yt-dlp).
 | Descargas | `download.list` `{status?}` | Tareas con progreso y reintentos | ✅ (UI) |
 | Descargas | `download.get` `{taskId}` | Detalle de una tarea |
 | Historial | `history.list` / `history.favorites` `{limit, offset}` | Historial y favoritos (SQLite); `fileExists` indica si el archivo sigue en el disco, `redownloading` si se está volviendo a bajar y `playlistTitle` la lista de origen | ✅ (UI) |
-| Historial | `history.search` `{query}` | Búsqueda en historial |
+| Historial | `history.search` `{query, limit}` | Búsqueda en historial |
 | Historial | `history.redownload` `{id}` | Vuelve a descargar una entrada con sus opciones; al terminar actualiza esa misma entrada |
 | Historial | `history.toggleFavorite` / `history.delete` / `history.clear` | Mantenimiento del historial |
 | Historial | `history.count` | Número de entradas | ✅ |
@@ -162,6 +162,7 @@ línea que no empezara por `{` (heartbeat `HEARTBEAT`, trazas de yt-dlp).
 | `download.status` | `{taskId, status, previous}` | Señal `downloadStatus` → refrescar lista |
 | `download.completed` | `{taskId, title, filePath}` | Señal + registro en historial (SQLite) |
 | `download.failed` | `{taskId, error}` | Señal `downloadFailed` → tarjeta en rojo |
+| `download.removed` | `{taskId}` | Señal `downloadRemoved` → se quita la tarjeta |
 | `queue.drained` | `{}` | Señal `queueDrained` |
 | `server.shutdown` | `{}` (al cerrar stdin) | `backendReady = false` |
 

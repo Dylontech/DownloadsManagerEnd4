@@ -71,8 +71,8 @@ export class HistoryService {
   /**
    * Busca en el historial.
    */
-  search(query: string): HistoryEntry[] {
-    return this.withFileState(this.historyRepo.search(query));
+  search(query: string, limit = 50): HistoryEntry[] {
+    return this.withFileState(this.historyRepo.search(query, limit));
   }
 
   /**

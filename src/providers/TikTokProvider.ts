@@ -7,14 +7,6 @@ import type { ProviderInfo, MediaInfo, InfoOptions } from "../types/index.js";
 import { ProviderCapability, VideoFormat, AudioFormat } from "../types/index.js";
 import type { YtDlpAdapter } from "../adapters/YtDlpAdapter.js";
 
-const URL_PATTERNS = [
-  /(?:https?:\/\/)?(?:www\.)?tiktok\.com\/@[\w.-]+\/video\/\d+/i,
-  /(?:https?:\/\/)?(?:www\.)?tiktok\.com\/@[\w.-]+/i,
-  /(?:https?:\/\/)?vm\.tiktok\.com\/[\w-]+/i,
-  /(?:https?:\/\/)?vt\.tiktok\.com\/[\w-]+/i,
-  /(?:https?:\/\/)?(?:www\.)?tiktok\.com\/t\/[\w-]+/i,
-];
-
 export class TikTokProvider extends BaseProvider {
   readonly info: ProviderInfo = {
     name: "tiktok",
@@ -29,15 +21,11 @@ export class TikTokProvider extends BaseProvider {
     ],
     supportedVideoFormats: [VideoFormat.MP4, VideoFormat.WEBM],
     supportedAudioFormats: [AudioFormat.MP3, AudioFormat.AAC, AudioFormat.OPUS],
-    urlPatterns: ["tiktok.com", "vm.tiktok.com", "vt.tiktok.com"],
+    domains: ["tiktok.com"],
   };
 
   constructor(private ytDlpAdapter: YtDlpAdapter) {
     super();
-  }
-
-  match(url: string): boolean {
-    return URL_PATTERNS.some((pattern) => pattern.test(url));
   }
 
   async getInfo(url: string, options?: InfoOptions): Promise<MediaInfo> {

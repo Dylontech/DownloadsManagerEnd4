@@ -16,6 +16,7 @@ import { StdioTransport } from "./ipc/StdioTransport.js";
 import { SocketTransport, isSocketAlive, removeStaleSocket } from "./ipc/SocketTransport.js";
 import type { ITransport } from "./ipc/Transport.js";
 import { DownloadManager } from "./core/DownloadManager.js";
+import { isPending } from "./core/DownloadQueue.js";
 import { AppDatabase } from "./db/Database.js";
 import { HistoryRepository } from "./db/HistoryRepository.js";
 import { ConfigRepository } from "./db/ConfigRepository.js";
@@ -370,14 +371,23 @@ async function main(): Promise<void> {
     return { success: downloadManager.resumeDownload(taskId) };
   }, "Resume a paused download");
 
+  /** Descartar lo último que quedaba de una lista también la da por terminada. */
+  const dropTask = (taskId: string, drop: (id: string) => boolean): boolean => {
+    const task = downloadManager.getTask(taskId);
+    const wasPending = !!task && isPending(task.status);
+    const dropped = drop(taskId);
+    if (dropped && wasPending && task.playlist && configService.getAll().enableNotifications) {
+      notifyPlaylistDone(task.playlist);
+    }
+    return dropped;
+  };
+
   server.on("download.cancel", (params: { taskId: string }) => {
-    const { taskId } = params as { taskId: string };
-    return { success: downloadManager.cancelDownload(taskId) };
+    return { success: dropTask(params.taskId, (id) => downloadManager.cancelDownload(id)) };
   }, "Cancel a download");
 
   server.on("download.remove", (params: { taskId: string }) => {
-    const { taskId } = params as { taskId: string };
-    return { success: downloadManager.removeDownload(taskId) };
+    return { success: dropTask(params.taskId, (id) => downloadManager.removeDownload(id)) };
   }, "Remove a task from queue");
 
   server.on("download.list", (params?: { status?: string }) => {
@@ -437,7 +447,7 @@ async function main(): Promise<void> {
   // De una lista se avisa una sola vez, al terminar, y no por cada elemento.
   const notifyPlaylistDone = ({ id, title }: NonNullable<DownloadTask["playlist"]>): void => {
     const { pending, completed, failed } = downloadManager.playlistSummary(id);
-    if (pending > 0) return;
+    if (pending > 0 || completed + failed === 0) return;
     const body = failed > 0
       ? `${title}\n${completed} descargados, ${failed} fallidos`
       : `${title}\n${completed} descargados`;
@@ -481,6 +491,10 @@ async function main(): Promise<void> {
     }
   });
 
+  downloadManager.downloadQueue.on("task.removed", (taskId) => {
+    server.sendNotification("download.removed", { taskId });
+  });
+
   downloadManager.downloadQueue.on("queue.drained", () => {
     server.sendNotification("queue.drained");
   });
@@ -516,9 +530,8 @@ async function main(): Promise<void> {
     return withQueueState(historyService.listFavorites(p?.limit ?? 50, p?.offset ?? 0));
   }, "List favorite downloads");
 
-  server.on("history.search", (params: { query: string }) => {
-    const { query } = params as { query: string };
-    return withQueueState(historyService.search(query));
+  server.on("history.search", (params: { query: string; limit?: number }) => {
+    return withQueueState(historyService.search(params.query, params.limit ?? 50));
   }, "Search history");
 
   server.on("history.toggleFavorite", (params: { id: number }) => {

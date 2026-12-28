@@ -91,6 +91,7 @@ Singleton {
     signal downloadStatus(string taskId, string status, string previous)
     signal downloadCompleted(string taskId, var info)
     signal downloadFailed(string taskId, string error)
+    signal downloadRemoved(string taskId)
 
     // Queue
     signal queueDrained()
@@ -320,6 +321,10 @@ Singleton {
                 root.addLog("Download failed: " + msg.params.error, "error");
                 break;
 
+            case "download.removed":
+                root.downloadRemoved(msg.params.taskId);
+                break;
+
             case "queue.drained":
                 root.queueDrained();
                 break;
@@ -407,8 +412,8 @@ Singleton {
         return root.sendRequest("history.favorites", { limit, offset });
     }
 
-    function searchHistory(query) {
-        return root.sendRequest("history.search", { query });
+    function searchHistory(query, limit) {
+        return root.sendRequest("history.search", { query, limit });
     }
 
     function toggleFavorite(entryId) {

@@ -61,18 +61,20 @@ Item {
         root.activeTasks = map;
     }
 
+    function dropTask(taskId) {
+        const map = Object.assign({}, root.activeTasks);
+        delete map[taskId];
+        root.activeTasks = map;
+        root.activeTaskIds = Object.keys(map);
+    }
+
     function updateStatus(taskId, status) {
         const task = root.activeTasks[taskId];
 
         if (status === "completed" || status === "cancelled") {
             // Se deja pasar el ciclo actual para que la tarjeta pueda pintar su
             // estado final antes de desaparecer.
-            Qt.callLater(() => {
-                const map = Object.assign({}, root.activeTasks);
-                delete map[taskId];
-                root.activeTasks = map;
-                root.activeTaskIds = Object.keys(map);
-            });
+            Qt.callLater(() => root.dropTask(taskId));
             return;
         }
 
@@ -110,6 +112,11 @@ Item {
 
         function onDownloadStatus(taskId, status) {
             root.updateStatus(taskId, status);
+        }
+
+        function onDownloadRemoved(taskId) {
+            // Pudo quitarse desde la otra ventana.
+            root.dropTask(taskId);
         }
 
         function onQueueDrained() {

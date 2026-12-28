@@ -14,9 +14,14 @@ Rectangle {
     /** { title, folder, count, missing } */
     property var group: null
     property bool expanded: false
+    /** Hay varios gestores de archivos entre los que elegir. */
+    property bool canChooseApp: false
+    // Sin archivos, la carpeta puede no existir ya.
+    readonly property bool hasFolder: (root.group?.missing ?? 0) < (root.group?.count ?? 0)
 
     signal toggled()
     signal openFolder()
+    signal openFolderWith()
 
     implicitHeight: 50
     radius: Appearance.rounding.small
@@ -70,8 +75,7 @@ Rectangle {
         }
 
         RippleButton {
-            // Sin archivos, la carpeta puede no existir ya.
-            visible: (root.group?.missing ?? 0) < (root.group?.count ?? 0)
+            visible: root.hasFolder
             Layout.preferredWidth: 28
             Layout.preferredHeight: 28
             buttonRadius: height / 2
@@ -88,6 +92,27 @@ Rectangle {
 
             StyledToolTip {
                 text: Translation.tr("Open folder")
+            }
+        }
+
+        RippleButton {
+            visible: root.hasFolder && root.canChooseApp
+            Layout.preferredWidth: 28
+            Layout.preferredHeight: 28
+            buttonRadius: height / 2
+            buttonColor: "transparent"
+            onClicked: root.openFolderWith()
+
+            MaterialSymbol {
+                anchors.centerIn: parent
+                text: "open_in_new"
+                iconSize: 16
+                color: Appearance.colors.colOnLayer0
+                opacity: 0.6
+            }
+
+            StyledToolTip {
+                text: Translation.tr("Open with")
             }
         }
 

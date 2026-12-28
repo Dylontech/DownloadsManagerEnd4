@@ -78,7 +78,7 @@ export interface ProviderInfo {
   capabilities: ProviderCapability[];
   supportedVideoFormats: VideoFormat[];
   supportedAudioFormats: AudioFormat[];
-  urlPatterns: string[]; // Ej: ["youtube.com", "youtu.be"]
+  domains: string[]; // Ej: ["youtube.com", "youtu.be"]
 }
 
 // ─── Información del Media ─────────────────────────────────────────────────

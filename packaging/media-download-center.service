@@ -5,8 +5,8 @@ Documentation=man:yt-dlp(1)
 # No depende de la sesión gráfica: si Hyprland o QuickShell se reinician, las
 # descargas en curso siguen (era justo el problema de tener el backend como
 # proceso hijo del panel).
-After=network-online.target
-Wants=network-online.target
+# Tampoco espera a la red (systemd de usuario no tiene network-online.target): si
+# aún no hay conexión, la cola reintenta sola.
 
 # Si yt-dlp no está instalado el proceso sale con código 1: no conviene entrar
 # en un bucle de reinicios.

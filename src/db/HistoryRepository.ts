@@ -110,14 +110,15 @@ export class HistoryRepository {
   /**
    * Busca en el historial por título o URL.
    */
-  search(query: string, limit = 20): HistoryEntry[] {
+  search(query: string, limit = 50): HistoryEntry[] {
     return this.db.queryAll<HistoryEntry>(
       `SELECT ${COLUMNS}
        FROM history
-       WHERE title LIKE @query OR url LIKE @query
+       WHERE title LIKE @query ESCAPE '\\' OR url LIKE @query ESCAPE '\\'
        ORDER BY created_at DESC
        LIMIT @limit`,
-      { query: `%${query}%`, limit }
+      // % y _ son comodines de LIKE: se buscan como texto.
+      { query: `%${query.replace(/[\\%_]/g, "\\$&")}%`, limit }
     );
   }
 

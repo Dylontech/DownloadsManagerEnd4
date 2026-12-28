@@ -7,13 +7,6 @@ import type { ProviderInfo, MediaInfo, InfoOptions } from "../types/index.js";
 import { ProviderCapability, AudioFormat } from "../types/index.js";
 import type { YtDlpAdapter } from "../adapters/YtDlpAdapter.js";
 
-const URL_PATTERNS = [
-  /(?:https?:\/\/)?[\w-]+\.bandcamp\.com\/track\/[\w-]+/i,
-  /(?:https?:\/\/)?[\w-]+\.bandcamp\.com\/album\/[\w-]+/i,
-  /(?:https?:\/\/)?[\w-]+\.bandcamp\.com\/\/?$/i,
-  /(?:https?:\/\/)?bandcamp\.com\/[\w-]+\/[\w-]+/i,
-];
-
 export class BandcampProvider extends BaseProvider {
   readonly info: ProviderInfo = {
     name: "bandcamp",
@@ -35,15 +28,11 @@ export class BandcampProvider extends BaseProvider {
       AudioFormat.OGG,
       AudioFormat.WAV,
     ],
-    urlPatterns: ["bandcamp.com"],
+    domains: ["bandcamp.com"],
   };
 
   constructor(private ytDlpAdapter: YtDlpAdapter) {
     super();
-  }
-
-  match(url: string): boolean {
-    return URL_PATTERNS.some((pattern) => pattern.test(url));
   }
 
   async getInfo(url: string, options?: InfoOptions): Promise<MediaInfo> {

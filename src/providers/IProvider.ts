@@ -18,7 +18,6 @@ export interface IProvider {
 
   /**
    * Determina si la URL dada pertenece a este provider.
-   * Debe usar el patrones de URL específicos del servicio.
    */
   match(url: string): boolean;
 
@@ -37,5 +36,5 @@ export interface ProviderRegistration {
   displayName: string;
   icon: string;
   color: string;
-  urlPatterns: string[];
+  domains: string[];
 }

@@ -7,12 +7,6 @@ import type { ProviderInfo, MediaInfo, InfoOptions } from "../types/index.js";
 import { ProviderCapability, VideoFormat, AudioFormat } from "../types/index.js";
 import type { YtDlpAdapter } from "../adapters/YtDlpAdapter.js";
 
-const URL_PATTERNS = [
-  /(?:https?:\/\/)?(?:www\.)?twitch\.tv\/[\w-]+(?:\/video\/\d+)?/i,
-  /(?:https?:\/\/)?(?:www\.)?twitch\.tv\/[\w-]+\/clip\/[\w-]+/i,
-  /(?:https?:\/\/)?clips\.twitch\.tv\/[\w-]+/i,
-];
-
 export class TwitchProvider extends BaseProvider {
   readonly info: ProviderInfo = {
     name: "twitch",
@@ -27,15 +21,11 @@ export class TwitchProvider extends BaseProvider {
     ],
     supportedVideoFormats: [VideoFormat.MP4, VideoFormat.MKV],
     supportedAudioFormats: [AudioFormat.MP3, AudioFormat.AAC, AudioFormat.OPUS],
-    urlPatterns: ["twitch.tv", "clips.twitch.tv"],
+    domains: ["twitch.tv"],
   };
 
   constructor(private ytDlpAdapter: YtDlpAdapter) {
     super();
-  }
-
-  match(url: string): boolean {
-    return URL_PATTERNS.some((pattern) => pattern.test(url));
   }
 
   async getInfo(url: string, options?: InfoOptions): Promise<MediaInfo> {

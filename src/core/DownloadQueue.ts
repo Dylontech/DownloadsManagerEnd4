@@ -34,6 +34,10 @@ const RETRY_DELAYS_MS = [5_000, 15_000, 45_000, 120_000];
 const PERMANENT_ERROR =
   /unsupported url|requested format is not available|video unavailable|private video|not a bot|file name too long|supported filetypes for thumbnail|ENOENT/i;
 
+export function isPending(status: TaskStatus): boolean {
+  return status === TaskStatus.Queued || status === TaskStatus.Running || status === TaskStatus.Paused;
+}
+
 export class DownloadQueue extends EventEmitter {
   private tasks: Map<string, DownloadTask> = new Map();
   private queueOrder: string[] = [];
@@ -162,9 +166,16 @@ export class DownloadQueue extends EventEmitter {
     const task = this.tasks.get(taskId);
     if (!task || task.status !== TaskStatus.Paused) return false;
 
+    const prev = task.status;
     const resumed = this.ytDlpAdapter.resumeDownload(taskId);
-    if (resumed) {
-      const prev = task.status;
+    if (!resumed) {
+      // Pausada antes de reiniciar el demonio: no hay proceso que continuar,
+      // así que vuelve a la cola y yt-dlp sigue desde el .part.
+      task.status = TaskStatus.Queued;
+      this.persist(task);
+      this.emit("task.status", taskId, TaskStatus.Queued, prev);
+      this.processNext();
+    } else {
       // Reanudar es inmediato aunque supere el límite por un momento: no se
       // lanzará otra hasta que quede un hueco libre.
       this.activeTaskIds.add(taskId);
@@ -172,7 +183,7 @@ export class DownloadQueue extends EventEmitter {
       this.persist(task);
       this.emit("task.status", taskId, TaskStatus.Running, prev);
     }
-    return resumed;
+    return true;
   }
 
   cancel(taskId: string): boolean {
@@ -289,25 +300,30 @@ export class DownloadQueue extends EventEmitter {
 
       const previous = task.status;
 
-      task.status = TaskStatus.Queued;
+      // Lo que el usuario dejó en pausa sigue en pausa.
+      const paused = previous === TaskStatus.Paused;
+      task.status = paused ? TaskStatus.Paused : TaskStatus.Queued;
       task.retries = 0;
       task.error = undefined;
       task.startedAt = undefined;
       task.completedAt = undefined;
       // Se conserva la forma del progreso persistido (por si el tipo cambia),
       // pero se pone a cero: los datos de la ejecución anterior ya no valen.
-      task.progress = {
-        ...task.progress,
-        percent: 0,
-        speed: 0,
-        downloadedBytes: 0,
-        totalBytes: 0,
-      };
+      // En pausa se mantiene: es lo que verá el usuario hasta reanudarla.
+      if (!paused) {
+        task.progress = {
+          ...task.progress,
+          percent: 0,
+          speed: 0,
+          downloadedBytes: 0,
+          totalBytes: 0,
+        };
+      }
 
       this.tasks.set(task.id, task);
       this.queueOrder.push(task.id);
       this.emit("task.added", task);
-      this.emit("task.status", task.id, TaskStatus.Queued, previous);
+      this.emit("task.status", task.id, task.status, previous);
       this.persist(task);
       restored++;
     }
@@ -325,7 +341,9 @@ export class DownloadQueue extends EventEmitter {
     while (this.activeTaskIds.size < this.maxConcurrent) {
       const nextTask = this.findNextQueued();
       if (!nextTask) {
-        if (this.activeTaskIds.size === 0 && this.size === 0) {
+        // Lo terminado sigue en memoria: solo cuenta lo que queda por hacer.
+        const pending = [...this.tasks.values()].some((task) => isPending(task.status));
+        if (!pending) {
           this.emit("queue.drained");
         }
         return;

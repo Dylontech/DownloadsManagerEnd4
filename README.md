@@ -8,7 +8,7 @@ Baja vídeo y audio de **8 plataformas** sin salir de tu escritorio:
 backend demonio en Node.js, interfaz nativa en QML, IPC por socket Unix
 y cola persistente en SQLite.
 
-[![Versión](https://img.shields.io/badge/versi%C3%B3n-1.2.0-4c8bf5?style=flat-square)](#)
+[![Versión](https://img.shields.io/badge/versi%C3%B3n-1.3.0-4c8bf5?style=flat-square)](#)
 [![Licencia](https://img.shields.io/badge/licencia-MIT-3da639?style=flat-square)](LICENSE)
 [![Node.js](https://img.shields.io/badge/node-%E2%89%A5%2018-339933?style=flat-square&logo=nodedotjs&logoColor=white)](#-requisitos)
 [![yt-dlp](https://img.shields.io/badge/yt--dlp-2024%2B-ff0000?style=flat-square&logo=youtube&logoColor=white)](#-requisitos)
@@ -72,7 +72,7 @@ y cola persistente en SQLite.
 - 📦 **Cola de descargas** con control de concurrencia y reintentos automáticos
 - ⏸️ **Pausar / reanudar** descargas en caliente (`SIGSTOP` / `SIGCONT`)
 - 📜 **Historial** con buscador, agrupado por lista de reproducción
-- ▶️ **Abrir con** la aplicación que prefieras, recordada por separado para vídeo y audio
+- ▶️ **Abrir con** la aplicación que prefieras, recordada por separado para vídeo, audio y carpetas
 - 🔍 **Detección de archivos borrados**, con un botón para volver a descargarlos
 - ⭐ **Favoritos** para marcar tus descargas importantes
 - ⚙️ **Configuración persistente**: ruta, formato, calidad, concurrencia
@@ -552,7 +552,7 @@ sequenceDiagram
 | **Configuración** | `config.get`, `config.set`, `config.reset` |
 
 **Notificaciones** (backend → UI): `server.ready`, `server.shutdown`,
-`download.progress`, `download.status`, `download.completed`, `download.failed`,
+`download.progress`, `download.status`, `download.completed`, `download.failed`, `download.removed`,
 `queue.changed`, `queue.drained`.
 
 ### Rutas en runtime

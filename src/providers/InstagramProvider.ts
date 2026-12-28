@@ -7,13 +7,6 @@ import type { ProviderInfo, MediaInfo, InfoOptions } from "../types/index.js";
 import { ProviderCapability, VideoFormat, AudioFormat } from "../types/index.js";
 import type { YtDlpAdapter } from "../adapters/YtDlpAdapter.js";
 
-const URL_PATTERNS = [
-  /(?:https?:\/\/)?(?:www\.)?instagram\.com\/p\/[\w-]+\/?/i,
-  /(?:https?:\/\/)?(?:www\.)?instagram\.com\/reel\/[\w-]+\/?/i,
-  /(?:https?:\/\/)?(?:www\.)?instagram\.com\/tv\/[\w-]+\/?/i,
-  /(?:https?:\/\/)?(?:www\.)?instagram\.com\/[\w.-]+\/?/i,
-];
-
 export class InstagramProvider extends BaseProvider {
   readonly info: ProviderInfo = {
     name: "instagram",
@@ -27,15 +20,11 @@ export class InstagramProvider extends BaseProvider {
     ],
     supportedVideoFormats: [VideoFormat.MP4],
     supportedAudioFormats: [AudioFormat.MP3, AudioFormat.AAC],
-    urlPatterns: ["instagram.com"],
+    domains: ["instagram.com"],
   };
 
   constructor(private ytDlpAdapter: YtDlpAdapter) {
     super();
-  }
-
-  match(url: string): boolean {
-    return URL_PATTERNS.some((pattern) => pattern.test(url));
   }
 
   async getInfo(url: string, options?: InfoOptions): Promise<MediaInfo> {

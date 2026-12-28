@@ -86,7 +86,21 @@ Item {
     /** Umbral por debajo del cual se lista todo en lugar de buscar. */
     readonly property int minSearchLength: 3
     readonly property string query: root.searchText.trim().length >= root.minSearchLength ? root.searchText.trim() : ""
-    onQueryChanged: root.refresh()
+    onQueryChanged: {
+        root.limit = root.pageSize;
+        historyView.positionViewAtBeginning();
+        root.refresh();
+    }
+
+    /** Entradas que se piden; «Mostrar más» lo amplía. */
+    readonly property int pageSize: 500
+    property int limit: root.pageSize
+    readonly property bool hasMore: root.entries.length >= root.limit
+
+    function showMore() {
+        root.limit += root.pageSize;
+        root.refresh();
+    }
 
     Component.onCompleted: root.refresh()
 
@@ -95,7 +109,7 @@ Item {
         if (!MediaDownloaderIPC.backendReady) return;
 
         if (root.isFavorites) {
-            MediaDownloaderIPC.listFavorites(100)
+            MediaDownloaderIPC.listFavorites(root.limit)
                 .then((entries) => root.setEntries(entries))
                 .catch(() => {});
             return;
@@ -103,8 +117,8 @@ Item {
 
         const requestedQuery = root.query;
         const request = requestedQuery
-            ? MediaDownloaderIPC.searchHistory(requestedQuery)
-            : MediaDownloaderIPC.listHistory(500);
+            ? MediaDownloaderIPC.searchHistory(requestedQuery, root.limit)
+            : MediaDownloaderIPC.listHistory(root.limit);
 
         request
             .then((entries) => {
@@ -113,15 +127,51 @@ Item {
             .catch(() => {});
     }
 
+    /** Cambiar el modelo devuelve la lista al principio. */
+    function keepPosition(change) {
+        const position = historyView.contentY;
+        change();
+        historyView.forceLayout();
+        historyView.contentY = Math.min(position, Math.max(0, historyView.contentHeight - historyView.height));
+    }
+
     /** Reasignar un modelo idéntico haría perder la posición de la lista. */
     function setEntries(entries) {
-        if (JSON.stringify(entries) !== JSON.stringify(root.entries)) root.entries = entries;
+        if (JSON.stringify(entries) === JSON.stringify(root.entries)) return;
+        root.keepPosition(() => { root.entries = entries; });
     }
 
     // ─── Apertura de archivos ─────────────────────────────────────────────
 
-    /** Clave de configuración con la aplicación preferida (vídeo y audio van aparte). */
+    /**
+     * Gestores de archivos instalados. No se usa la aplicación del sistema: si
+     * no hay ninguna configurada, `gio open` puede abrir la carpeta en una
+     * terminal (kitty se registra para ello).
+     */
+    readonly property var fileManagers: DesktopEntries.applications.values
+        .filter((app) => app.categories.includes("FileManager"))
+
+    /** Una carpeta se abre y se elige como una entrada más del historial. */
+    function folderEntry(group) {
+        return { title: group.title, filePath: group.folder, isFolder: true };
+    }
+
+    /** Abre con el gestor recordado; sin él, pregunta si hay varios. */
+    function openFolder(group) {
+        const entry = root.folderEntry(group);
+        const open = (appId) => {
+            if (appId && DesktopEntries.byId(appId)) root.launch(entry, appId);
+            else if (root.fileManagers.length > 1) appPicker.show(entry);
+            else root.launch(entry, root.fileManagers[0]?.id ?? "");
+        };
+        MediaDownloaderIPC.getConfig("file_manager")
+            .then((config) => open(config?.file_manager ?? ""))
+            .catch(() => open(""));
+    }
+
+    /** Clave de configuración con la aplicación preferida (vídeo, audio y carpetas van aparte). */
     function playerKey(entry) {
+        if (entry.isFolder) return "file_manager";
         const isAudio = ["mp3", "flac", "aac", "opus", "ogg", "wav"].includes(entry.format);
         return isAudio ? "audio_player" : "video_player";
     }
@@ -150,11 +200,9 @@ Item {
     }
 
     function toggleGroup(folder) {
-        // Cambiar el modelo devuelve la lista al principio.
-        const position = historyView.contentY;
-        root.expanded = Object.assign({}, root.expanded, { [folder]: !root.expanded[folder] });
-        historyView.forceLayout();
-        historyView.contentY = Math.min(position, Math.max(0, historyView.contentHeight - historyView.height));
+        root.keepPosition(() => {
+            root.expanded = Object.assign({}, root.expanded, { [folder]: !root.expanded[folder] });
+        });
     }
 
     function redownload(entryId) {
@@ -223,7 +271,9 @@ Item {
                         group: rowLoader.modelData.group
                         expanded: root.expanded[group.folder] === true
                         onToggled: root.toggleGroup(group.folder)
-                        onOpenFolder: Quickshell.execDetached(["gio", "open", group.folder])
+                        canChooseApp: root.fileManagers.length > 1
+                        onOpenFolder: root.openFolder(group)
+                        onOpenFolderWith: appPicker.show(root.folderEntry(group))
                     }
                 }
 
@@ -254,6 +304,21 @@ Item {
                 visible: parent.count === 0
             }
         }
+
+        RippleButton {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 32
+            buttonRadius: Appearance.rounding.small
+            visible: root.hasMore
+            Accessible.name: Translation.tr("Show more")
+            onClicked: root.showMore()
+
+            StyledText {
+                anchors.centerIn: parent
+                text: Translation.tr("Show more")
+                color: Appearance.colors.colPrimary
+            }
+        }
     }
 
     // ─── Selector de aplicación («Abrir con») ─────────────────────────────
@@ -265,10 +330,12 @@ Item {
         visible: entry !== null
 
         property var entry: null
+        readonly property bool isFolder: appPicker.entry?.isFolder === true
         property var appIds: []
         // Depende de `applications` para recalcularse cuando QuickShell termina
         // de cargar las entradas .desktop: hasta entonces byId() da null.
-        readonly property var apps: DesktopEntries.applications.values.length === 0 ? [] : appPicker.appIds
+        readonly property var apps: DesktopEntries.applications.values.length === 0 ? []
+            : (appPicker.isFolder ? root.fileManagers.map((app) => app.id) : appPicker.appIds)
             .map((id) => ({ id, app: DesktopEntries.byId(id) }))
             .filter(({ app }) => app)
             .map(({ id, app }) => ({ id, name: app.name, icon: app.icon }))
@@ -281,10 +348,12 @@ Item {
             appPicker.entry = entry;
 
             appsProcess.running = false;
-            appsProcess.command = ["sh", "-c",
-                'gio mime "$(gio info -a standard::content-type "$1" | sed -n "s/.*content-type: //p")"',
-                "sh", entry.filePath];
-            appsProcess.running = true;
+            if (!entry.isFolder) {
+                appsProcess.command = ["sh", "-c",
+                    'gio mime "$(gio info -a standard::content-type "$1" | sed -n "s/.*content-type: //p")"',
+                    "sh", entry.filePath];
+                appsProcess.running = true;
+            }
 
             const key = root.playerKey(entry);
             MediaDownloaderIPC.getConfig(key)
@@ -360,7 +429,8 @@ Item {
             spacing: 4
             clip: true
 
-            model: [{ id: "", name: Translation.tr("System default"), icon: "" }, ...appPicker.apps]
+            model: appPicker.isFolder ? appPicker.apps
+                : [{ id: "", name: Translation.tr("System default"), icon: "" }, ...appPicker.apps]
             delegate: RippleButton {
                 id: appButton
                 required property var modelData

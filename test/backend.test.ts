@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, mkdirSync, existsSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -24,7 +24,7 @@ class FakeAdapter extends EventEmitter {
   cancelDownload(id: string) { this.cancelled.push(id); return this.running.delete(id); }
   cleanupTemp(t: DownloadTask) { this.cleaned.push(t.id); }
   pauseDownload() { return true; }
-  resumeDownload() { return true; }
+  resumeDownload(id: string) { return this.running.has(id); }
   killAll() {}
   fail(taskId: string, error: string, exitCode = 1) {
     this.running.delete(taskId);
@@ -140,6 +140,79 @@ test("detección de enlaces de YouTube", () => {
   for (const path of ["live/abc", "watch?v=abc", "watch?app=desktop&v=abc", "shorts/abc", "playlist?list=x"]) {
     const url = `https://www.youtube.com/${path}`;
     assert.equal(providers.find((p) => p.match(url))?.info.name, "youtube", url);
+  }
+});
+
+test("los enlaces se detectan por dominio", () => {
+  const providers = createAllProviders(new YtDlpAdapter());
+  const detect = (url: string) => providers.find((p) => p.match(url))?.info.name;
+  for (const [url, name] of [
+    ["https://www.youtube.com/c/Nombre", "youtube"], ["https://www.youtube.com/@ñandu", "youtube"],
+    ["https://www.youtube.com/playlist?app=desktop&list=x", "youtube"], ["https://music.youtube.com/watch?v=a", "youtube"],
+    ["https://vm.tiktok.com/a", "tiktok"], ["https://clips.twitch.tv/a", "twitch"], ["https://a.bandcamp.com/", "bandcamp"],
+    ["https://X.com/a/status/1", "twitter"], ["https://netflix.com/a/status/1", undefined],
+    ["https://example.org/?u=youtube.com/watch?v=a", undefined], ["https://youtube.com.example.org/watch?v=a", undefined],
+    ["youtube", undefined],
+  ] as const) assert.equal(detect(url), name, url);
+});
+
+test("una descarga en pausa sigue en pausa tras reiniciar y se puede reanudar", () => {
+  const { adapter, queue } = setup();
+  const paused = { ...task("a"), status: TaskStatus.Paused, progress: { percent: 40 } } as DownloadTask;
+  queue.restore([paused, { ...task("b"), status: TaskStatus.Running }]);
+  assert.deepEqual(adapter.started, ["b"]);
+  assert.equal(queue.getTask("a")?.status, TaskStatus.Paused);
+  assert.equal(queue.getTask("a")?.progress.percent, 40);
+  assert.ok(queue.resume("a"));
+  assert.equal(queue.getTask("a")?.status, TaskStatus.Queued);
+  adapter.emit("completed", { taskId: "b", filePath: "", fileSize: 0 });
+  assert.deepEqual(adapter.started, ["b", "a"]);
+});
+
+test("queue.drained avisa cuando no queda nada pendiente", () => {
+  const { adapter, queue } = setup();
+  let drained = 0;
+  queue.on("queue.drained", () => drained++);
+  queue.enqueue(task("a"));
+  queue.enqueue(task("b"));
+  queue.pause("a");
+  adapter.emit("completed", { taskId: "b", filePath: "", fileSize: 0 });
+  assert.equal(drained, 0);
+  queue.resume("a");
+  adapter.emit("completed", { taskId: "a", filePath: "", fileSize: 0 });
+  assert.equal(drained, 1);
+});
+
+test("pausar y cancelar alcanzan a los procesos hijos de yt-dlp", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "mdc-test-"));
+  const pidFile = join(dir, "pid");
+  // Doble de yt-dlp que lanza un hijo, como hace con ffmpeg.
+  writeFileSync(join(dir, "yt-dlp"), `#!/bin/sh\nsleep 30 >/dev/null 2>&1 &\necho $! > "${pidFile}.tmp"; mv "${pidFile}.tmp" "${pidFile}"\nwait\n`, { mode: 0o755 });
+  const path = process.env.PATH;
+  process.env.PATH = `${dir}:${path}`;
+  const adapter = new YtDlpAdapter();
+  adapter.on("error", () => {});
+  const until = async (ok: () => boolean) => {
+    for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 20));
+    assert.ok(ok());
+  };
+  try {
+    adapter.startDownload(task("a", { outputPath: dir }));
+    await until(() => existsSync(pidFile));
+    const pid = readFileSync(pidFile, "utf8").trim();
+    const state = () => {
+      try { return readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1][0]; } catch { return "gone"; }
+    };
+    assert.ok(adapter.pauseDownload("a"));
+    await until(() => state() === "T");
+    assert.ok(adapter.resumeDownload("a"));
+    await until(() => state() === "S");
+    assert.ok(adapter.cancelDownload("a"));
+    await until(() => ["gone", "Z"].includes(state()));
+  } finally {
+    adapter.killAll();
+    process.env.PATH = path;
+    rmSync(dir, { recursive: true });
   }
 });
 
@@ -300,6 +373,20 @@ test("volver a descargar actualiza la entrada en vez de duplicarla", () => {
   history.recordDownload(done("e", { filePath: "" }));
   history.recordDownload(done("f", { filePath: "" }));
   assert.equal(history.count(), 3);
+  end();
+});
+
+test("la búsqueda trata % y _ como texto y respeta el límite", () => {
+  const { history, end } = setupHistory();
+  const titled = (id: string, title: string) => history.recordDownload(done(id, { mediaInfo: { title } as DownloadTask["mediaInfo"] }));
+  titled("a", "100% real");
+  titled("b", "100 cosas");
+  titled("c", "a_b");
+  titled("d", "acb");
+  assert.deepEqual(history.search("100%").map((e) => e.title), ["100% real"]);
+  assert.deepEqual(history.search("a_b").map((e) => e.title), ["a_b"]);
+  assert.equal(history.search("youtu").length, 4);
+  assert.equal(history.search("youtu", 3).length, 3);
   end();
 });
 
