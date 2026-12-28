@@ -343,8 +343,8 @@ Singleton {
         return root.sendRequest("providers.detect", { url });
     }
 
-    function getMediaInfo(url) {
-        return root.sendRequest("media.info", { url })
+    function getMediaInfo(url, playlist) {
+        return root.sendRequest("media.info", { url, playlist: playlist === true })
             .then((info) => {
                 root.mediaInfoReceived(url, info);
                 return info;
@@ -365,6 +365,14 @@ Singleton {
 
     function startDownload(params) {
         return root.sendRequest("download.start", params);
+    }
+
+    function startPlaylist(params) {
+        return root.sendRequest("download.startPlaylist", params);
+    }
+
+    function cancelPlaylist(playlistId) {
+        return root.sendRequest("download.cancelPlaylist", { playlistId });
     }
 
     function pauseDownload(taskId) {

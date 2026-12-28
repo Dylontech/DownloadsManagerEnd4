@@ -3,14 +3,17 @@
 // ============================================================================
 
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import { ProviderManager } from "./ProviderManager.js";
 import { DownloadQueue, type QueuePersistence } from "./DownloadQueue.js";
-import { YtDlpAdapter } from "../adapters/YtDlpAdapter.js";
+import { YtDlpAdapter, playlistFolderName } from "../adapters/YtDlpAdapter.js";
 import type {
   MediaInfo,
   DownloadTask,
   DownloadOptions,
   FormatInfo,
+  InfoOptions,
+  PlaylistEntry,
   SubtitleInfo,
 } from "../types/index.js";
 import { TaskStatus } from "../types/index.js";
@@ -43,13 +46,15 @@ export class DownloadManager {
    * Obtiene información detallada de un media desde su URL.
    * Detecta automáticamente el provider.
    */
-  async getMediaInfo(url: string): Promise<MediaInfo> {
+  async getMediaInfo(url: string, options: InfoOptions = {}): Promise<MediaInfo> {
     if (!validateUrl(url)) {
       throw new Error("URL inválida o no segura");
     }
-    const info = await this.providerManager.getMediaInfo(url);
-    this.infoCache.delete(url);
-    this.infoCache.set(url, { info, at: Date.now() });
+    const info = await this.providerManager.getMediaInfo(url, options);
+    // La lista no debe pasar por la información del vídeo del mismo enlace.
+    const key = options.playlist ? `playlist:${url}` : url;
+    this.infoCache.delete(key);
+    this.infoCache.set(key, { info, at: Date.now() });
     if (this.infoCache.size > INFO_CACHE_MAX) {
       this.infoCache.delete(this.infoCache.keys().next().value!);
     }
@@ -103,8 +108,85 @@ export class DownloadManager {
       console.warn("[DownloadManager] Could not extract media info:", err);
     }
 
-    // Construir task
-    const task: DownloadTask = {
+    const task = this.createTask(options, mediaInfo);
+    this.downloadQueue.enqueue(task);
+    return task;
+  }
+
+  /**
+   * Encola los elementos elegidos de una lista, una tarea por cada uno, dentro
+   * de una carpeta con el nombre de la lista. No se analiza cada enlace: sería
+   * lento y dispararía los bloqueos anti-bot.
+   */
+  startPlaylist(
+    options: DownloadOptions,
+    title: string,
+    items: PlaylistEntry[],
+    total: number
+  ): { playlistId: string; taskIds: string[] } {
+    if (items.length === 0) throw new Error("No se ha elegido ningún elemento de la lista");
+
+    const id = randomUUID();
+    const highest = items.reduce((max, item) => Math.max(max, item.index), total);
+    const digits = Math.max(2, String(highest).length);
+    const outputPath = join(options.outputPath, playlistFolderName(title));
+
+    // Todas antes de encolar: un enlace no válido no debe dejar media lista.
+    const tasks = items.map((item) => {
+      if (!validateUrl(item.url)) throw new Error("URL inválida o no segura");
+      const provider = this.detectProvider(item.url);
+      if (!provider) throw new Error(`No se encontró un provider para: ${item.url}`);
+
+      const task = this.createTask(
+        {
+          ...options,
+          url: item.url,
+          outputPath,
+          filename: undefined,
+          filenamePrefix: `${String(item.index).padStart(digits, "0")} - `,
+        },
+        {
+          url: item.url,
+          provider: provider.name,
+          title: item.title,
+          author: "",
+          duration: item.duration,
+          thumbnail: item.thumbnail,
+          webpageUrl: item.url,
+          formats: [],
+          subtitles: [],
+        }
+      );
+      task.playlist = { id, title, index: item.index, total: highest };
+      return task;
+    });
+
+    for (const task of tasks) this.downloadQueue.enqueue(task);
+    return { playlistId: id, taskIds: tasks.map((task) => task.id) };
+  }
+
+  /** Cancela lo que quede por descargar de una lista. */
+  cancelPlaylist(playlistId: string): number {
+    const tasks = this.listTasks().filter((task) => task.playlist?.id === playlistId);
+    // Primero las que esperan: si no, cada hueco libre arrancaría la siguiente.
+    const waiting = tasks.filter((task) => task.status === TaskStatus.Queued);
+    const rest = tasks.filter((task) => task.status !== TaskStatus.Queued);
+    return [...waiting, ...rest].filter((task) => this.cancelDownload(task.id)).length;
+  }
+
+  /** Recuento de una lista; `pending` a cero indica que ha terminado. */
+  playlistSummary(playlistId: string): { pending: number; completed: number; failed: number } {
+    const statuses = this.listTasks()
+      .filter((task) => task.playlist?.id === playlistId)
+      .map((task) => task.status);
+    const completed = statuses.filter((s) => s === TaskStatus.Completed).length;
+    const failed = statuses.filter((s) => s === TaskStatus.Failed).length;
+    const cancelled = statuses.filter((s) => s === TaskStatus.Cancelled).length;
+    return { pending: statuses.length - completed - failed - cancelled, completed, failed };
+  }
+
+  private createTask(options: DownloadOptions, mediaInfo?: MediaInfo): DownloadTask {
+    return {
       id: randomUUID(),
       options,
       mediaInfo,
@@ -124,10 +206,6 @@ export class DownloadManager {
       maxRetries: 5,
       createdAt: Date.now(),
     };
-
-    // Encolar
-    this.downloadQueue.enqueue(task);
-    return task;
   }
 
   /**

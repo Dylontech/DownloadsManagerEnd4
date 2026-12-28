@@ -15,6 +15,8 @@ Item {
     property string selectedQuality: "auto"
     property bool extractAudio: false
     property string customFormat: ""
+    /** Todo en una fila, para cuando el alto escasea. */
+    property bool singleRow: false
 
     signal formatTypeChanged(string format)
     signal qualityLevelChanged(string quality)
@@ -22,16 +24,19 @@ Item {
     implicitHeight: formatColumn.implicitHeight
     implicitWidth: formatColumn.implicitWidth
 
-    ColumnLayout {
+    GridLayout {
         id: formatColumn
         anchors.fill: parent
-        spacing: 8
+        columns: root.singleRow ? 2 : 1
+        columnSpacing: 8
+        rowSpacing: 8
 
         // ─── Modo: Video / Solo Audio ──────────────────────────────────────
 
         StyledComboBox {
             id: modeCombo
             Layout.fillWidth: true
+            Layout.maximumWidth: root.singleRow ? 120 : -1
             implicitHeight: 36
             buttonIcon: root.extractAudio ? "music_note" : "video_library"
             model: [
@@ -73,7 +78,7 @@ Item {
                 id: qualityCombo
                 Layout.fillWidth: true
                 implicitHeight: 36
-                buttonIcon: "quality"
+                buttonIcon: "high_quality"
                 visible: !root.extractAudio
                 model: [
                     { text: "Auto", value: "auto" },
@@ -104,6 +109,7 @@ Item {
 
         MaterialTextField {
             Layout.fillWidth: true
+            Layout.columnSpan: formatColumn.columns
             placeholderText: Translation.tr("Custom yt-dlp format (e.g. bestvideo[height<=1080]+bestaudio)")
             visible: !root.extractAudio && root.selectedQuality === "custom"
             onTextChanged: {

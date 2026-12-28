@@ -22,6 +22,7 @@ Item {
     signal resumeClicked(string taskId)
     signal cancelClicked(string taskId)
     signal removeClicked(string taskId)
+    signal cancelPlaylistClicked(string playlistId)
 
     implicitHeight: hasTask ? cardRectangle.implicitHeight + 2 : 0
     visible: hasTask
@@ -64,6 +65,18 @@ Item {
                 StatusBadge {
                     badgeStatus: root.task?.status ?? "queued"
                 }
+            }
+
+            // ─── Lista de procedencia ─────────────────────────────────────
+
+            StyledText {
+                Layout.fillWidth: true
+                visible: !!root.task?.playlist
+                text: visible ? `${root.task.playlist.title} · ${root.task.playlist.index}/${root.task.playlist.total}` : ""
+                textFormat: Text.PlainText
+                font.pixelSize: Appearance.font.pixelSize.small
+                color: Appearance.colors.colPrimary
+                elide: Text.ElideRight
             }
 
             // ─── Info de formato ──────────────────────────────────────────
@@ -164,6 +177,14 @@ Item {
                 Layout.alignment: Qt.AlignRight
                 spacing: 4
                 visible: root.task?.status !== "completed"
+
+                ActionButton {
+                    buttonIcon: "playlist_remove"
+                    buttonIconColor: Appearance.colors.colError
+                    visible: !!root.task?.playlist && root.task.status !== "failed"
+                    tooltipText: Translation.tr("Cancel the whole playlist")
+                    onClicked: root.cancelPlaylistClicked(root.task.playlist.id)
+                }
 
                 ActionButton {
                     buttonIcon: "play_arrow"

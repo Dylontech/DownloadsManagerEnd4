@@ -3,7 +3,7 @@
 // ============================================================================
 
 import { BaseProvider } from "./BaseProvider.js";
-import type { ProviderInfo, MediaInfo, DownloadOptions } from "../types/index.js";
+import type { ProviderInfo, MediaInfo, InfoOptions } from "../types/index.js";
 import { ProviderCapability, AudioFormat } from "../types/index.js";
 import type { YtDlpAdapter } from "../adapters/YtDlpAdapter.js";
 
@@ -46,7 +46,7 @@ export class BandcampProvider extends BaseProvider {
     return URL_PATTERNS.some((pattern) => pattern.test(url));
   }
 
-  async getInfo(url: string, _options?: Partial<DownloadOptions>): Promise<MediaInfo> {
-    return this.ytDlpAdapter.extractInfo(url);
+  async getInfo(url: string, options?: InfoOptions): Promise<MediaInfo> {
+    return this.ytDlpAdapter.extractInfo(url, options);
   }
 }

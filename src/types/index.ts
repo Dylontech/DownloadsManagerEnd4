@@ -101,6 +101,23 @@ export interface MediaInfo {
   formats: FormatInfo[];
   subtitles: SubtitleInfo[];
   chapters?: ChapterInfo[];
+  /** Elementos de la lista. Ausente si no se pueden descargar por separado. */
+  entries?: PlaylistEntry[];
+  /** La lista supera el máximo que se muestra. */
+  entriesTruncated?: boolean;
+}
+
+export interface PlaylistEntry {
+  index: number;          // posición en la lista original, desde 1
+  url: string;
+  title: string;
+  duration: number;       // segundos; 0 si se desconoce
+  thumbnail: string;
+}
+
+export interface InfoOptions {
+  /** De un enlace a un vídeo dentro de una lista, analizar la lista. */
+  playlist?: boolean;
 }
 
 export interface FormatInfo {
@@ -144,6 +161,7 @@ export interface DownloadOptions {
   quality: QualityLevel | string; // string para formato custom de yt-dlp
   outputPath: string;
   filename?: string;
+  filenamePrefix?: string;    // delante del nombre por defecto, ej: "01 - "
   downloadSubtitles: boolean;
   subtitleLanguages: string[];
   downloadThumbnail: boolean;
@@ -172,6 +190,8 @@ export interface DownloadTask {
   completedAt?: number;
   filePath?: string;
   fileSize?: number;
+  /** Lista de la que procede, si se descargó como parte de una. */
+  playlist?: { id: string; title: string; index: number; total: number };
 }
 
 export interface DownloadProgress {
@@ -269,5 +289,5 @@ export interface IProvider {
   match(url: string): boolean;
 
   /** Extrae información del media desde la URL */
-  getInfo(url: string, options?: Partial<DownloadOptions>): Promise<MediaInfo>;
+  getInfo(url: string, options?: InfoOptions): Promise<MediaInfo>;
 }

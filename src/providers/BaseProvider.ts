@@ -3,7 +3,7 @@
 // ============================================================================
 
 import type { IProvider } from "./IProvider.js";
-import type { ProviderInfo, MediaInfo, DownloadOptions } from "../types/index.js";
+import type { ProviderInfo, MediaInfo, InfoOptions } from "../types/index.js";
 
 /**
  * Los providers concretos aportan:
@@ -16,5 +16,5 @@ export abstract class BaseProvider implements IProvider {
 
   abstract match(url: string): boolean;
 
-  abstract getInfo(url: string, options?: Partial<DownloadOptions>): Promise<MediaInfo>;
+  abstract getInfo(url: string, options?: InfoOptions): Promise<MediaInfo>;
 }

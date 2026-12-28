@@ -24,7 +24,7 @@ import { HistoryService } from "./services/HistoryService.js";
 import { ConfigService } from "./services/ConfigService.js";
 import { createAllProviders } from "./providers/index.js";
 import { notify } from "./utils/notify.js";
-import { AudioFormat, ProviderCapability, TaskStatus, VideoFormat, type DownloadTask } from "./types/index.js";
+import { AudioFormat, ProviderCapability, TaskStatus, VideoFormat, type DownloadOptions, type DownloadTask, type PlaylistEntry } from "./types/index.js";
 
 // ─── Configuración Global ──────────────────────────────────────────────────
 
@@ -260,9 +260,8 @@ async function main(): Promise<void> {
 
   // ─── Media Info ──────────────────────────────────────────────────────────
 
-  server.on("media.info", async (params: { url: string }) => {
-    const { url } = params as { url: string };
-    return downloadManager.getMediaInfo(url);
+  server.on("media.info", async (params: { url: string; playlist?: boolean }) => {
+    return downloadManager.getMediaInfo(params.url, { playlist: params.playlist === true });
   }, "Get media information from URL");
 
   server.on("media.formats", async (params: { url: string }) => {
@@ -277,7 +276,7 @@ async function main(): Promise<void> {
 
   // ─── Descargas ───────────────────────────────────────────────────────────
 
-  server.on("download.start", async (params: {
+  interface DownloadParams {
     url: string;
     format?: string;
     quality?: string;
@@ -293,9 +292,11 @@ async function main(): Promise<void> {
     concurrentConnections?: number;
     customFormat?: string;
     audioQuality?: string;
-  }) => {
+  }
+
+  /** Completa la petición de la UI con la configuración del usuario. */
+  const resolveOptions = (p: DownloadParams): DownloadOptions => {
     const config = configService.getAll();
-    const p = params as NonNullable<typeof params>;
 
     // SoundCloud y Bandcamp no tienen vídeo: filtrar por altura o pedir un
     // contenedor de vídeo haría fallar la descarga.
@@ -307,7 +308,7 @@ async function main(): Promise<void> {
       ? p.format
       : extractAudio ? config.defaultAudioFormat : config.defaultVideoFormat;
 
-    const task = await downloadManager.startDownload({
+    return {
       url: p.url,
       format: format as VideoFormat | AudioFormat,
       quality: (p.quality as any) || config.defaultQuality,
@@ -323,7 +324,11 @@ async function main(): Promise<void> {
       concurrentConnections: p.concurrentConnections || config.maxConnections,
       customFormat: p.customFormat,
       audioQuality: p.audioQuality,
-    });
+    };
+  };
+
+  server.on("download.start", async (params: DownloadParams) => {
+    const task = await downloadManager.startDownload(resolveOptions(params));
 
     return {
       taskId: task.id,
@@ -338,6 +343,22 @@ async function main(): Promise<void> {
         : null,
     };
   }, "Start a download");
+
+  // Los elementos elegidos de una lista, cada uno como una descarga propia.
+  server.on("download.startPlaylist", (params: DownloadParams & {
+    title: string;
+    total?: number;
+    items: PlaylistEntry[];
+  }) => {
+    const { playlistId, taskIds } = downloadManager.startPlaylist(
+      resolveOptions(params), params.title || "", params.items ?? [], params.total ?? 0
+    );
+    return { playlistId, count: taskIds.length };
+  }, "Start the chosen items of a playlist");
+
+  server.on("download.cancelPlaylist", (params: { playlistId: string }) => {
+    return { cancelled: downloadManager.cancelPlaylist(params.playlistId) };
+  }, "Cancel what remains of a playlist");
 
   server.on("download.pause", (params: { taskId: string }) => {
     const { taskId } = params as { taskId: string };
@@ -381,6 +402,7 @@ async function main(): Promise<void> {
             thumbnail: t.mediaInfo.thumbnail,
           }
         : null,
+      playlist: t.playlist,
       createdAt: t.createdAt,
       error: t.error,
       retries: t.retries,
@@ -412,6 +434,16 @@ async function main(): Promise<void> {
     server.sendNotification("download.progress", { taskId, progress });
   });
 
+  // De una lista se avisa una sola vez, al terminar, y no por cada elemento.
+  const notifyPlaylistDone = ({ id, title }: NonNullable<DownloadTask["playlist"]>): void => {
+    const { pending, completed, failed } = downloadManager.playlistSummary(id);
+    if (pending > 0) return;
+    const body = failed > 0
+      ? `${title}\n${completed} descargados, ${failed} fallidos`
+      : `${title}\n${completed} descargados`;
+    notify("Lista terminada", body, failed > 0 ? "critical" : "normal");
+  };
+
   downloadManager.downloadQueue.on("task.status", (taskId, status, previous) => {
     server.sendNotification("download.status", { taskId, status, previous });
 
@@ -425,7 +457,8 @@ async function main(): Promise<void> {
           console.error("[MediaDownloadCenter] Error recording history:", err);
         }
         if (configService.getAll().enableNotifications) {
-          notify("Descarga completada", task.mediaInfo?.title || task.options.url);
+          if (task.playlist) notifyPlaylistDone(task.playlist);
+          else notify("Descarga completada", task.mediaInfo?.title || task.options.url);
         }
         server.sendNotification("download.completed", {
           taskId,
@@ -438,7 +471,8 @@ async function main(): Promise<void> {
     if (status === TaskStatus.Failed) {
       const task = downloadManager.getTask(taskId);
       if (task && configService.getAll().enableNotifications) {
-        notify("Descarga fallida", `${task.mediaInfo?.title || task.options.url}\n${task.error ?? ""}`, "critical");
+        if (task.playlist) notifyPlaylistDone(task.playlist);
+        else notify("Descarga fallida", `${task.mediaInfo?.title || task.options.url}\n${task.error ?? ""}`, "critical");
       }
       server.sendNotification("download.failed", {
         taskId,

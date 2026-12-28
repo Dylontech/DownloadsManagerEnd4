@@ -80,8 +80,15 @@ Item {
             root.updateTask(taskId, { status });
         } else {
             // La otra ventana pudo iniciar esta descarga.
-            root.refresh();
+            if (!refreshTimer.running) refreshTimer.start();
         }
+    }
+
+    // Una lista encola muchas descargas de golpe: basta con pedir la cola una vez.
+    Timer {
+        id: refreshTimer
+        interval: 100
+        onTriggered: root.refresh()
     }
 
     Connections {
@@ -122,6 +129,7 @@ Item {
             task: root.activeTasks[modelData]
 
             onCancelClicked: (taskId) => { MediaDownloaderIPC.cancelDownload(taskId); }
+            onCancelPlaylistClicked: (playlistId) => { MediaDownloaderIPC.cancelPlaylist(playlistId); }
             onPauseClicked: (taskId) => { MediaDownloaderIPC.pauseDownload(taskId); }
             onResumeClicked: (taskId) => { MediaDownloaderIPC.resumeDownload(taskId); }
             onRemoveClicked: taskId => MediaDownloaderIPC.removeDownload(taskId).then(() => root.refresh())

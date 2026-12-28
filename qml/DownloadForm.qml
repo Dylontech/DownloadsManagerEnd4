@@ -18,6 +18,11 @@ ColumnLayout {
     property int revision: 0
     readonly property bool busy: analyzing || starting
     readonly property bool idle: !busy && !mediaInfo && !lastError
+    readonly property var entries: mediaInfo?.entries ?? []
+    readonly property bool choosing: entries.length > 0
+    // Un vídeo abierto desde una lista: se ofrece verla entera.
+    readonly property bool insideList: !!mediaInfo && !mediaInfo.isPlaylist
+        && /youtu\.?be/i.test(urlInput.url) && /[?&]list=[\w-]+/.test(urlInput.url)
     readonly property bool hasInput: urlInput.url.trim().length > 0
     signal downloadStarted()
 
@@ -120,6 +125,8 @@ ColumnLayout {
         Layout.fillHeight: true
         Layout.preferredHeight: mediaForm.implicitHeight
         Layout.maximumHeight: Math.min(mediaForm.implicitHeight, root.compact ? 210 : 260)
+        // Al elegir de una lista, lo que se encoge es la lista.
+        Layout.minimumHeight: root.choosing ? Layout.maximumHeight : 0
         visible: !!root.mediaInfo
         contentHeight: mediaForm.implicitHeight
         clip: true
@@ -136,7 +143,8 @@ ColumnLayout {
 
             MediaPreview {
                 Layout.fillWidth: true
-                compact: root.compact
+                compact: root.compact || root.choosing
+                visible: !!root.mediaInfo && !(root.compact && root.choosing)
                 mediaInfo: root.mediaInfo
             }
 
@@ -144,7 +152,46 @@ ColumnLayout {
                 id: formatSelector
                 Layout.fillWidth: true
                 formats: root.mediaInfo?.formats ?? []
+                singleRow: root.compact && root.choosing
                 enabled: !root.starting
+            }
+        }
+    }
+
+    PlaylistSelector {
+        id: selector
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.preferredHeight: implicitHeight
+        Layout.maximumHeight: implicitHeight
+        visible: root.choosing
+        enabled: !root.starting
+        entries: root.entries
+        truncated: root.mediaInfo?.entriesTruncated ?? false
+    }
+
+    RippleButton {
+        Layout.fillWidth: true
+        Layout.preferredHeight: 32
+        buttonRadius: Appearance.rounding.normal
+        visible: root.insideList
+        enabled: !root.busy
+        Accessible.name: Translation.tr("See the whole playlist")
+        onClicked: root.analyzeUrl(urlInput.cleanUrl(urlInput.url), true)
+
+        RowLayout {
+            anchors.centerIn: parent
+            spacing: 6
+
+            MaterialSymbol {
+                text: "playlist_play"
+                iconSize: 19
+                color: Appearance.colors.colPrimary
+            }
+
+            StyledText {
+                text: Translation.tr("See the whole playlist")
+                color: Appearance.colors.colPrimary
             }
         }
     }
@@ -154,7 +201,7 @@ ColumnLayout {
         Layout.preferredHeight: 40
         buttonRadius: Appearance.rounding.normal
         buttonColor: hovered ? Appearance.colors.colPrimaryHover : Appearance.colors.colPrimary
-        enabled: !root.busy
+        enabled: !root.busy && (!root.choosing || selector.selectedCount > 0)
         visible: !!root.mediaInfo
         Accessible.name: Translation.tr("Download")
         onClicked: root.startDownload()
@@ -170,14 +217,15 @@ ColumnLayout {
             }
 
             StyledText {
-                text: Translation.tr("Download")
+                text: root.choosing ? Translation.tr("Download selected (%1)").arg(selector.selectedCount)
+                    : Translation.tr("Download")
                 font.weight: Font.DemiBold
                 color: Appearance.colors.colOnPrimary
             }
         }
     }
 
-    function analyzeUrl(url) {
+    function analyzeUrl(url, playlist = false) {
         if (!MediaDownloaderIPC.backendReady) {
             root.lastError = Translation.tr("Backend not ready. Please wait...");
             return;
@@ -186,7 +234,7 @@ ColumnLayout {
         root.lastError = "";
         root.analyzing = true;
         const revision = root.revision;
-        MediaDownloaderIPC.getMediaInfo(url)
+        MediaDownloaderIPC.getMediaInfo(url, playlist)
             .then(info => {
                 if (revision !== root.revision) return;
                 root.analyzing = false;
@@ -201,7 +249,7 @@ ColumnLayout {
     }
 
     function startDownload() {
-        if (!root.mediaInfo || root.busy) return;
+        if (!root.mediaInfo || root.busy || (root.choosing && selector.selectedCount === 0)) return;
 
         const params = {
             url: urlInput.cleanUrl(urlInput.url),
@@ -217,7 +265,14 @@ ColumnLayout {
 
         root.lastError = "";
         root.starting = true;
-        MediaDownloaderIPC.startDownload(params)
+        const request = root.choosing
+            ? MediaDownloaderIPC.startPlaylist(Object.assign(params, {
+                title: root.mediaInfo.title,
+                total: root.mediaInfo.playlistCount ?? root.entries.length,
+                items: selector.selectedEntries,
+            }))
+            : MediaDownloaderIPC.startDownload(params);
+        request
             .then(() => {
                 root.starting = false;
                 urlInput.clear();

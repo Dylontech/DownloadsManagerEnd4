@@ -13,6 +13,8 @@ import type {
   DownloadOptions,
   DownloadTask,
   DownloadProgress,
+  InfoOptions,
+  PlaylistEntry,
 } from "../types/index.js";
 import { validateUrl } from "../utils/UrlValidator.js";
 
@@ -59,6 +61,46 @@ const FILEPATH_PREFIX = "filepath:";
 
 /** Intervalo mínimo entre avisos de progreso de una misma tarea. */
 const PROGRESS_INTERVAL_MS = 250;
+
+/** Elementos que se muestran de una lista. Los mix de YouTube son infinitos. */
+const PLAYLIST_LIMIT = 500;
+const MIX_LIMIT = 50;
+
+/** Sufijo de los extractores de yt-dlp que devuelven listas (YoutubeTab, SoundcloudSet…). */
+const LIST_EXTRACTOR = /(tab|playlist|album|set|user)$/i;
+
+/** yt-dlp los incluye en la lista, pero no se pueden descargar. */
+const UNAVAILABLE_TITLE = /^\[(private|deleted) video\]$/i;
+
+/**
+ * Carpeta para una lista a partir de su título, que es texto ajeno: no puede
+ * salir de la carpeta de descargas. yt-dlp expande `$VAR` en las rutas.
+ */
+export function playlistFolderName(title: string): string {
+  let name = "";
+  const clean = title
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/[/\\]/g, "-")
+    .replace(/\$/g, "＄")
+    .replace(/\s+/g, " ")
+    .replace(/^[.\s]+/, "");
+  // El límite del sistema de ficheros es en bytes, no en caracteres.
+  for (const char of clean) {
+    if (Buffer.byteLength(name + char) > 150) break;
+    name += char;
+  }
+  return name.replace(/[.\s]+$/, "") || "Playlist";
+}
+
+/** Título legible desde la URL, para servicios que no lo dan en la lista. */
+function titleFromUrl(url: string): string {
+  try {
+    const slug = new URL(url).pathname.split("/").filter(Boolean).at(-1) ?? "";
+    return decodeURIComponent(slug).replace(/[-_]+/g, " ").trim() || url;
+  } catch {
+    return url;
+  }
+}
 
 /**
  * Nombre de archivo por defecto. El id evita que dos vídeos con el mismo título
@@ -112,30 +154,30 @@ export class YtDlpAdapter extends EventEmitter {
   /**
    * Extrae información completa de un media usando yt-dlp -J.
    */
-  async extractInfo(url: string, timeout = DEFAULT_TIMEOUT): Promise<MediaInfo> {
+  async extractInfo(url: string, options: InfoOptions = {}): Promise<MediaInfo> {
     if (!validateUrl(url)) {
       throw new Error(`Invalid or unsafe URL: ${url}`);
     }
 
+    const limit = /[?&]list=RD/.test(url) ? MIX_LIMIT : PLAYLIST_LIMIT;
     const args = [
       "--no-warnings",
       "--no-progress",
       "--socket-timeout", String(SOCKET_TIMEOUT),
       // -J da un único JSON también con listas (--dump-json da uno por vídeo).
-      // De una lista basta el primer elemento: solo se muestra un resumen.
       "-J",
       "--flat-playlist",
-      "--no-playlist",
-      "--playlist-items", "1",
+      options.playlist ? "--yes-playlist" : "--no-playlist",
+      "--playlist-items", `1:${limit}`,
       "--skip-download",
       ...this.cookieArgs(),
       url,
     ];
 
-    const result = await this.execYtDlp(args, timeout);
+    const result = await this.execYtDlp(args, DEFAULT_TIMEOUT);
     const data = this.parseJsonOutput(result);
 
-    return this.mapToMediaInfo(data, url);
+    return this.mapToMediaInfo(data, url, limit);
   }
 
   // ─── Iniciar Descarga ──────────────────────────────────────────────────
@@ -498,7 +540,7 @@ export class YtDlpAdapter extends EventEmitter {
     const args: string[] = [];
     const { format } = options;
 
-    args.push("-o", options.filename || defaultTemplate(options));
+    args.push("-o", options.filename || (options.filenamePrefix ?? "") + defaultTemplate(options));
 
     if (options.extractAudio) {
       // yt-dlp llama "vorbis" al audio de los .ogg
@@ -613,22 +655,51 @@ export class YtDlpAdapter extends EventEmitter {
     return subtitles;
   }
 
-  private mapToMediaInfo(data: any, url: string): MediaInfo {
+  /**
+   * Elementos descargables de una lista. `undefined` si no tienen URL propia
+   * (publicaciones con varios vídeos): solo se pueden bajar en bloque.
+   */
+  private mapEntries(flat: any[]): PlaylistEntry[] | undefined {
+    const entries = flat
+      .map((e, i): PlaylistEntry => ({
+        index: i + 1,
+        url: e._type === "url" || e._type === "url_transparent" ? e.url ?? "" : "",
+        title: e.title || titleFromUrl(e.url ?? ""),
+        duration: Math.round(e.duration ?? 0),
+        thumbnail: e.thumbnail || e.thumbnails?.at(-1)?.url || "",
+      }))
+      // Una lista dentro de otra no es un elemento descargable como archivo.
+      .filter((entry, i) => !LIST_EXTRACTOR.test(flat[i].ie_key ?? "") && !UNAVAILABLE_TITLE.test(entry.title));
+
+    const usable = entries.length > 0 && entries.every((entry) => validateUrl(entry.url));
+    return usable ? entries : undefined;
+  }
+
+  mapToMediaInfo(data: any, url: string, limit = PLAYLIST_LIMIT): MediaInfo {
     if (data._type === "playlist") {
-      const first = data.entries?.[0];
+      // Un canal es una lista de listas (Vídeos, Shorts, Directos).
+      const flatten = (list: any[]): any[] =>
+        list.flatMap((e) => (e?._type === "playlist" ? flatten(e.entries ?? []) : e ? [e] : []));
+      const all = flatten(data.entries ?? []);
+      const nested = all.length !== (data.entries ?? []).length;
+      const flat = all.slice(0, limit);
+      const first = flat[0];
       if (!first) throw new Error("La lista está vacía o no es accesible");
       // Una publicación con un solo vídeo llega envuelta como lista.
       if (data.playlist_count === 1 && first.formats) return this.mapToMediaInfo(first, url);
       return {
         url,
-        provider: (data.extractor_key ?? "").toLowerCase().replace(/(tab|playlist|album|set|user)$/, "") || "unknown",
+        provider: (data.extractor_key ?? "").toLowerCase().replace(LIST_EXTRACTOR, "") || "unknown",
         title: data.title || first.title || "Unknown Title",
         author: data.uploader || data.channel || first.uploader || "",
         duration: 0,
         thumbnail: first.thumbnail || first.thumbnails?.at(-1)?.url || data.thumbnails?.at(-1)?.url || "",
         webpageUrl: data.webpage_url || url,
         isPlaylist: true,
-        playlistCount: data.playlist_count ?? undefined,
+        // En un canal cuenta las pestañas, no los vídeos.
+        playlistCount: (nested ? undefined : data.playlist_count) ?? undefined,
+        entries: this.mapEntries(flat),
+        entriesTruncated: flat.length === limit && (nested || data.playlist_count !== limit),
         formats: [],
         subtitles: [],
       };

@@ -260,20 +260,22 @@ log_ok "TypeScript compilado → dist/"
 # ═════════════════════════════════════════════════════════════════════════════
 log_step "4/7 — Instalando módulos QML en QuickShell"
 
+# Cada módulo va después de los que usa: QuickShell puede recargar a mitad de copia.
 QML_REQUIRED=(
     "MediaDownloaderIPC.qml"
+    "DownloadEmptyState.qml"
+    "DownloadTabs.qml"
+    "UrlInput.qml"
+    "MediaPreview.qml"
+    "FormatSelector.qml"
+    "PlaylistSelector.qml"
+    "DownloadProgressCard.qml"
+    "DownloadForm.qml"
+    "MediaActiveList.qml"
+    "MediaHistoryList.qml"
     "MediaDownloaderPanel.qml"
     "MediaDownloaderWidget.qml"
     "MediaDownloaderFloating.qml"
-    "MediaActiveList.qml"
-    "MediaHistoryList.qml"
-    "DownloadForm.qml"
-    "DownloadTabs.qml"
-    "DownloadEmptyState.qml"
-    "FormatSelector.qml"
-    "MediaPreview.qml"
-    "UrlInput.qml"
-    "DownloadProgressCard.qml"
 )
 
 QML_SRC="${REPO_DIR}/qml"
@@ -464,6 +466,12 @@ EOF
   "Failed": "Fallida",
   "Playlist": "Lista",
   "Playlist: %1 items": "Lista: %1 elementos",
+  "Select all": "Seleccionar todo",
+  "%1 of %2 selected": "%1 de %2 seleccionados",
+  "Long list: only the first %1 are shown": "Lista larga: solo se muestran los primeros %1",
+  "See the whole playlist": "Ver la lista completa",
+  "Download selected (%1)": "Descargar seleccionados (%1)",
+  "Cancel the whole playlist": "Cancelar toda la lista",
   "Desktop notifications": "Notificaciones de escritorio",
   "No active downloads": "No hay descargas activas",
   "Paste a link to download...": "Pega un enlace para descargar...",

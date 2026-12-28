@@ -3,7 +3,7 @@
 // ============================================================================
 
 import type { IProvider } from "../providers/IProvider.js";
-import type { ProviderInfo, MediaInfo, DownloadOptions } from "../types/index.js";
+import type { ProviderInfo, MediaInfo, InfoOptions } from "../types/index.js";
 
 /**
  * Gestiona el registro, detección y resolución de providers.
@@ -55,7 +55,7 @@ export class ProviderManager {
   /**
    * Obtiene información del media detectando automáticamente el provider.
    */
-  async getMediaInfo(url: string, options?: Partial<DownloadOptions>): Promise<MediaInfo> {
+  async getMediaInfo(url: string, options?: InfoOptions): Promise<MediaInfo> {
     const provider = this.detectProvider(url);
     if (!provider) {
       throw new Error(`No provider found for URL: ${url}`);

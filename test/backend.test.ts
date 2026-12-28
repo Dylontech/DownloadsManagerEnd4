@@ -4,7 +4,8 @@ import { mkdtempSync, mkdirSync, existsSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { YtDlpAdapter } from "../src/adapters/YtDlpAdapter.js";
+import { YtDlpAdapter, playlistFolderName } from "../src/adapters/YtDlpAdapter.js";
+import { DownloadManager } from "../src/core/DownloadManager.js";
 import { DownloadQueue } from "../src/core/DownloadQueue.js";
 import { AppDatabase } from "../src/db/Database.js";
 import { HistoryRepository } from "../src/db/HistoryRepository.js";
@@ -183,4 +184,89 @@ test("el historial detecta los archivos que ya no están en el disco", () => {
 
   db.close();
   rmSync(dir, { recursive: true });
+});
+
+const video = (n: number, extra = {}) =>
+  ({ _type: "url", ie_key: "Youtube", url: `https://www.youtube.com/watch?v=v${n}`, title: `V${n}`, duration: 10.4, ...extra });
+const list = (entries: object[], extra = {}) =>
+  new YtDlpAdapter().mapToMediaInfo({ _type: "playlist", extractor_key: "YoutubeTab", title: "L", entries, ...extra }, "https://x.com/");
+
+test("los elementos de una lista conservan su posición", () => {
+  const info = list([video(1), video(2, { title: "[Private video]" }), video(3)], { playlist_count: 3 });
+  assert.equal(info.provider, "youtube");
+  assert.equal(info.playlistCount, 3);
+  assert.deepEqual(info.entries?.map((e) => [e.index, e.title, e.duration]), [[1, "V1", 10], [3, "V3", 10]]);
+});
+
+test("un canal se aplana y una lista larga se recorta", () => {
+  const tab = (...entries: object[]) => ({ _type: "playlist", entries });
+  const channel = list([tab(video(1), video(2)), tab(video(3))], { playlist_count: 2 });
+  assert.deepEqual(channel.entries?.map((e) => e.index), [1, 2, 3]);
+  assert.equal(channel.playlistCount, undefined);
+  assert.equal(channel.entriesTruncated, false);
+  const many = Array.from({ length: 500 }, (_, i) => video(i));
+  assert.equal(list(many, { playlist_count: 500 }).entriesTruncated, false);
+  assert.equal(list(many, { playlist_count: 900 }).entriesTruncated, true);
+});
+
+test("listas sin títulos, sin enlaces propios o con otras listas dentro", () => {
+  const set = list([{ _type: "url_transparent", ie_key: "Soundcloud", url: "https://soundcloud.com/a/world-on-fire" }]);
+  assert.equal(set.entries?.[0].title, "world on fire");
+  const post = list([{ id: "a", formats: [{}] }, { id: "b", formats: [{}] }], { playlist_count: 2 });
+  assert.equal(post.isPlaylist, true);
+  assert.equal(post.entries, undefined);
+  assert.equal(list([video(1, { ie_key: "YoutubeTab" })]).entries, undefined);
+});
+
+test("la carpeta de una lista no sale de la de descargas", () => {
+  assert.equal(playlistFolderName("Mi lista 🎵"), "Mi lista 🎵");
+  assert.equal(playlistFolderName("../../etc"), "-..-etc");
+  assert.equal(playlistFolderName("a/b\nc $HOME."), "a-b c ＄HOME");
+  for (const empty of ["", "..", " . "]) assert.equal(playlistFolderName(empty), "Playlist");
+  const long = playlistFolderName("🎵".repeat(200));
+  assert.ok(Buffer.byteLength(long) <= 150);
+  assert.ok(!long.includes("\ufffd"));
+});
+
+const setupPlaylist = () => {
+  const manager = new DownloadManager();
+  const adapter = new FakeAdapter();
+  manager.providerManager.registerAll(createAllProviders(new YtDlpAdapter()));
+  Object.assign(manager, { downloadQueue: new DownloadQueue(adapter as unknown as YtDlpAdapter, 2) });
+  const items = (...positions: number[]) => positions.map((index) =>
+    ({ index, url: `https://youtu.be/v${index}`, title: `V${index}`, duration: 0, thumbnail: "" }));
+  return { manager, adapter, items };
+};
+
+test("cada elemento de la lista es una tarea numerada en su carpeta", () => {
+  const { manager, items } = setupPlaylist();
+  manager.startPlaylist(options(), "A/B", items(2, 5), 12);
+  const tasks = manager.listTasks();
+  assert.deepEqual(tasks.map((t) => t.options.filenamePrefix), ["02 - ", "05 - "]);
+  assert.ok(tasks.every((t) => t.options.outputPath === "/tmp/x/A-B"));
+  assert.match(new YtDlpAdapter().buildCommonArgs(tasks[0].options)[1], /^02 - %\(title\)/);
+  manager.startPlaylist(options(), "C", items(7), 120);
+  assert.equal(manager.listTasks()[2].options.filenamePrefix, "007 - ");
+  const bad = [...items(1), { ...items(2)[0], url: "http://127.0.0.1/" }];
+  assert.throws(() => manager.startPlaylist(options(), "D", bad, 2));
+  assert.equal(manager.listTasks().length, 3);
+});
+
+test("un elemento fallido no afecta al resto de la lista", () => {
+  const { manager, adapter, items } = setupPlaylist();
+  const { playlistId, taskIds: [a, b, c] } = manager.startPlaylist(options(), "L", items(1, 2, 3), 3);
+  adapter.fail(a, "Private video");
+  adapter.emit("completed", { taskId: b, filePath: "", fileSize: 0 });
+  assert.deepEqual(manager.playlistSummary(playlistId), { pending: 1, completed: 1, failed: 1 });
+  adapter.emit("completed", { taskId: c, filePath: "", fileSize: 0 });
+  assert.deepEqual(manager.playlistSummary(playlistId), { pending: 0, completed: 2, failed: 1 });
+});
+
+test("cancelar una lista no arranca las que esperan ni toca otras", () => {
+  const { manager, adapter, items } = setupPlaylist();
+  const first = manager.startPlaylist(options(), "L", items(1, 2, 3, 4), 4);
+  const other = manager.startPlaylist(options(), "M", items(1), 1);
+  assert.equal(manager.cancelPlaylist(first.playlistId), 4);
+  assert.deepEqual(adapter.started, [...first.taskIds.slice(0, 2), other.taskIds[0]]);
+  assert.equal(manager.getTask(other.taskIds[0])?.status, TaskStatus.Running);
 });

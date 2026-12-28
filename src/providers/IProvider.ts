@@ -2,7 +2,7 @@
 // Interfaz Abstracta de Provider
 // ============================================================================
 
-import type { ProviderInfo, MediaInfo, DownloadOptions } from "../types/index.js";
+import type { ProviderInfo, MediaInfo, InfoOptions } from "../types/index.js";
 
 /**
  * Interfaz que todo provider debe implementar.
@@ -26,7 +26,7 @@ export interface IProvider {
    * Extrae información detallada del media desde la URL.
    * Internamente usa YtDlpAdapter para obtener los datos.
    */
-  getInfo(url: string, options?: Partial<DownloadOptions>): Promise<MediaInfo>;
+  getInfo(url: string, options?: InfoOptions): Promise<MediaInfo>;
 }
 
 /**

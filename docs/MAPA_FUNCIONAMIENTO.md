@@ -131,10 +131,12 @@ línea que no empezara por `{` (heartbeat `HEARTBEAT`, trazas de yt-dlp).
 | Sistema | `ping` | Health check (versión yt-dlp, uptime) | ✅ |
 | Providers | `providers.list` | Lista los 8 providers con capacidades | ✅ |
 | Providers | `providers.detect` `{url}` | Detecta provider según patrones de URL | ✅ |
-| Media | `media.info` `{url}` | Metadatos vía `yt-dlp -J` (título, autor, duración, miniatura) | ✅ |
+| Media | `media.info` `{url, playlist?}` | Metadatos vía `yt-dlp -J` (título, autor, duración, miniatura; `entries` si es una lista) | ✅ |
 | Media | `media.formats` `{url}` | Formatos disponibles |
 | Media | `media.subtitles` `{url}` | Subtítulos disponibles |
 | Descargas | `download.start` `{url, format, quality, extractAudio, ...}` | Valida URL → detecta provider → extrae info → encola | ✅ (UI) |
+| Descargas | `download.startPlaylist` `{url, title, total, items, format, ...}` | Una tarea por elemento elegido, en una carpeta con el nombre de la lista |
+| Descargas | `download.cancelPlaylist` `{playlistId}` | Cancela lo que quede de la lista |
 | Descargas | `download.pause` / `download.resume` `{taskId}` | SIGSTOP / SIGCONT del proceso yt-dlp |
 | Descargas | `download.cancel` / `download.remove` `{taskId}` | Mata / elimina tarea de la cola |
 | Descargas | `download.list` `{status?}` | Tareas con progreso y reintentos | ✅ (UI) |

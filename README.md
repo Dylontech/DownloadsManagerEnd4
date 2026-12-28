@@ -229,6 +229,15 @@ touch ~/.config/quickshell/ii/shell.qml
 3. **Selecciona formato y calidad** en los menús desplegables
 4. **Descarga** — el archivo se guarda en `~/Descargas/MediaDownloadCenter`
 
+### Listas de reproducción
+
+Al analizar una lista aparecen sus elementos con casillas (todas marcadas): desmarca los que no
+quieras y descarga. Cada elemento es una descarga independiente y todos se guardan en una carpeta con el
+nombre de la lista, numerados según su posición original (`01 - Título…`). Se muestran como máximo 500.
+
+Si pegas un vídeo de YouTube que pertenece a una lista, se analiza solo el vídeo; pulsa
+«Ver la lista completa» para elegir entre todos.
+
 ### Panel de control
 
 | Pestaña | Función |
@@ -281,8 +290,8 @@ Los tres comparten los mismos componentes QML (`MediaActiveList`, `MediaHistoryL
 | **Instagram** | ✅ | ✅ | ❌ | ❌ | ✅ |
 | **Twitter/X** | ✅ | ✅ | ❌ | ❌ | ✅ |
 | **Vimeo** | ✅ | ✅ | ❌ | ❌ | ✅ |
-| **SoundCloud** | ❌ | ✅ | ❌ | ❌ | ✅ |
-| **Bandcamp** | ❌ | ✅ | ❌ | ❌ | ✅ |
+| **SoundCloud** | ❌ | ✅ | ✅ | ❌ | ✅ |
+| **Bandcamp** | ❌ | ✅ | ✅ | ❌ | ✅ |
 
 ---
 
@@ -530,7 +539,7 @@ sequenceDiagram
 | **Sistema** | `ping`, `system.status`, `system.clearCompleted` |
 | **Proveedores** | `providers.list`, `providers.detect` |
 | **Medios** | `media.info`, `media.formats`, `media.subtitles` |
-| **Descargas** | `download.start`, `download.pause`, `download.resume`, `download.cancel`, `download.remove`, `download.list`, `download.get` |
+| **Descargas** | `download.start`, `download.startPlaylist`, `download.cancelPlaylist`, `download.pause`, `download.resume`, `download.cancel`, `download.remove`, `download.list`, `download.get` |
 | **Historial** | `history.list`, `history.favorites`, `history.search`, `history.toggleFavorite`, `history.delete`, `history.clear`, `history.count` |
 | **Configuración** | `config.get`, `config.set`, `config.reset` |
 
@@ -589,6 +598,7 @@ node dist/index.js --daemon --socket "${XDG_RUNTIME_DIR}/media-download-center.s
 │   ├── MediaHistoryList.qml       # Historial/favoritos (compartida)
 │   ├── DownloadProgressCard.qml   # Tarjeta de progreso
 │   ├── FormatSelector.qml         # Selector de formato/calidad
+│   ├── PlaylistSelector.qml       # Casillas para elegir de una lista
 │   ├── MediaPreview.qml           # Preview del medio
 │   └── UrlInput.qml               # Campo de URL
 └── src/                       # Backend TypeScript
