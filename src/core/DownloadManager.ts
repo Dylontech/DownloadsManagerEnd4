@@ -12,6 +12,7 @@ import type {
   DownloadTask,
   DownloadOptions,
   FormatInfo,
+  HistoryEntry,
   InfoOptions,
   PlaylistEntry,
   SubtitleInfo,
@@ -163,6 +164,38 @@ export class DownloadManager {
 
     for (const task of tasks) this.downloadQueue.enqueue(task);
     return { playlistId: id, taskIds: tasks.map((task) => task.id) };
+  }
+
+  /** Vuelve a descargar una entrada del historial, sin analizar el enlace otra vez. */
+  redownload(entry: HistoryEntry, options: DownloadOptions): DownloadTask {
+    const running = this.redownloading().get(entry.id);
+    if (running) return running;
+    if (!validateUrl(options.url)) throw new Error("URL inválida o no segura");
+
+    const task = this.createTask(options, {
+      url: entry.url,
+      provider: entry.provider,
+      title: entry.title,
+      author: entry.author,
+      duration: entry.duration,
+      thumbnail: entry.thumbnail ?? "",
+      webpageUrl: entry.url,
+      formats: [],
+      subtitles: [],
+    });
+    task.historyId = entry.id;
+    this.downloadQueue.enqueue(task);
+    return task;
+  }
+
+  /** Entradas del historial que se están volviendo a descargar. */
+  redownloading(): Map<number, DownloadTask> {
+    const pending = [TaskStatus.Queued, TaskStatus.Running, TaskStatus.Paused];
+    return new Map(
+      this.listTasks()
+        .filter((task) => task.historyId !== undefined && pending.includes(task.status))
+        .map((task) => [task.historyId!, task])
+    );
   }
 
   /** Cancela lo que quede por descargar de una lista. */

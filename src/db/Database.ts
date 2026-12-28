@@ -4,7 +4,7 @@
 
 import Database from "better-sqlite3";
 import { mkdirSync, existsSync } from "node:fs";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 
 export class AppDatabase {
   private db: Database.Database;
@@ -43,7 +43,10 @@ export class AppDatabase {
     if (version < 2) {
       this.migrationV2();
     }
-    // Future migrations go here (v3, v4, ...)
+    if (version < 3) {
+      this.migrationV3();
+    }
+    // Future migrations go here (v4, v5, ...)
   }
 
   private migrationV1(): void {
@@ -124,6 +127,32 @@ export class AppDatabase {
 
       INSERT INTO schema_version (version) VALUES (2);
     `);
+  }
+
+  /**
+   * v3: lista de procedencia y opciones, para agrupar y volver a descargar.
+   */
+  private migrationV3(): void {
+    this.transaction(() => {
+      this.db.exec(`
+        ALTER TABLE history ADD COLUMN playlist_title TEXT;
+        ALTER TABLE history ADD COLUMN options_json TEXT;
+      `);
+
+      // Las listas anteriores se reconocen por su archivo numerado dentro de una
+      // carpeta propia, es decir, por debajo de la de descargas.
+      const base = this.queryOne<{ value: string }>(
+        "SELECT value FROM config WHERE key = 'default_download_path'"
+      )?.value.replace(/^~/, process.env.HOME ?? "~").replace(/\/+$/, "");
+      const rows = this.queryAll<{ id: number; file_path: string }>("SELECT id, file_path FROM history");
+      for (const { id, file_path } of rows) {
+        const folder = dirname(file_path);
+        if (dirname(folder) !== base || !/^\d{2,} - /.test(basename(file_path))) continue;
+        this.execute("UPDATE history SET playlist_title = @title WHERE id = @id", { id, title: basename(folder) });
+      }
+
+      this.db.exec("INSERT INTO schema_version (version) VALUES (3)");
+    });
   }
 
   // ─── Accessors ────────────────────────────────────────────────────────

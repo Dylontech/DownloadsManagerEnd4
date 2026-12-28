@@ -270,3 +270,65 @@ test("cancelar una lista no arranca las que esperan ni toca otras", () => {
   assert.deepEqual(adapter.started, [...first.taskIds.slice(0, 2), other.taskIds[0]]);
   assert.equal(manager.getTask(other.taskIds[0])?.status, TaskStatus.Running);
 });
+
+const setupHistory = () => {
+  const dir = mkdtempSync(join(tmpdir(), "mdc-test-"));
+  const db = new AppDatabase(join(dir, "data.db"));
+  return { dir, db, history: new HistoryService(new HistoryRepository(db)), end: () => { db.close(); rmSync(dir, { recursive: true }); } };
+};
+const done = (id: string, extra: Partial<DownloadTask> = {}) =>
+  ({ ...task(id), status: TaskStatus.Completed, filePath: `/x/${id}.mp4`, ...extra }) as DownloadTask;
+
+test("volver a descargar actualiza la entrada en vez de duplicarla", () => {
+  const { history, end } = setupHistory();
+  const id = history.recordDownload(done("a", { playlist: { id: "p", title: "Lista", index: 1, total: 2 } }));
+  history.toggleFavorite(id);
+  // Con otro nombre de archivo, como si hubiera cambiado el título.
+  assert.equal(history.recordDownload(done("b", { historyId: id })), id);
+  // El mismo archivo pedido de nuevo como descarga normal.
+  assert.equal(history.recordDownload(done("c", { filePath: "/x/b.mp4" })), id);
+  const [entry, ...rest] = history.listRecent();
+  assert.equal(rest.length, 0);
+  assert.equal(entry.filePath, "/x/b.mp4");
+  assert.equal(entry.playlistTitle, "Lista");
+  assert.ok(entry.isFavorite);
+  // Si se borró la entrada mientras tanto, se crea otra.
+  history.deleteEntry(id);
+  history.recordDownload(done("d", { historyId: id }));
+  assert.equal(history.count(), 1);
+  // Sin ruta conocida no hay con qué emparejar.
+  history.recordDownload(done("e", { filePath: "" }));
+  history.recordDownload(done("f", { filePath: "" }));
+  assert.equal(history.count(), 3);
+  end();
+});
+
+test("volver a descargar usa las opciones guardadas y no se encola dos veces", () => {
+  const { history, end } = setupHistory();
+  const { manager, adapter } = setupPlaylist();
+  const id = history.recordDownload(done("a", { options: options({ filenamePrefix: "02 - " }) }));
+  const found = history.getForRedownload(id)!;
+  assert.equal(found.options?.filenamePrefix, "02 - ");
+  const first = manager.redownload(found.entry, found.options!);
+  assert.equal(manager.redownload(found.entry, found.options!), first);
+  assert.ok(manager.redownloading().has(id));
+  adapter.emit("completed", { taskId: first.id, filePath: "", fileSize: 0 });
+  assert.equal(manager.redownloading().size, 0);
+  assert.equal(history.getForRedownload(999), undefined);
+  end();
+});
+
+test("la migración v3 reconoce las listas ya descargadas", () => {
+  const { dir, db, end } = setupHistory();
+  const base = join(dir, "Descargas");
+  db.raw.exec("ALTER TABLE history DROP COLUMN playlist_title; ALTER TABLE history DROP COLUMN options_json; DELETE FROM schema_version WHERE version = 3");
+  db.execute("UPDATE config SET value = @base WHERE key = 'default_download_path'", { base });
+  const paths = [`${base}/Mi lista/01 - a.mp4`, `${base}/10 - suelto.mp4`, `${base}/Mi lista/otro.mp4`, ""];
+  paths.forEach((path, i) => db.execute(
+    "INSERT INTO history (task_id, url, provider, file_path, created_at) VALUES (@i, 'u', 'p', @path, @n)", { i: String(i), path, n: i }));
+  const migrated = new AppDatabase(join(dir, "data.db"));
+  const titles = migrated.queryAll<{ t: string | null }>("SELECT playlist_title t FROM history ORDER BY id").map((r) => r.t);
+  assert.deepEqual(titles, ["Mi lista", null, null, null]);
+  migrated.close();
+  end();
+});

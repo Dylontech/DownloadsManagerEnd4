@@ -272,6 +272,7 @@ QML_REQUIRED=(
     "DownloadProgressCard.qml"
     "DownloadForm.qml"
     "MediaActiveList.qml"
+    "HistoryGroupRow.qml"
     "MediaHistoryList.qml"
     "MediaDownloaderPanel.qml"
     "MediaDownloaderWidget.qml"
@@ -479,6 +480,10 @@ EOF
   "Search history...": "Buscar en historial...",
   "No longer on disk": "Ya no está descargado",
   "Open with": "Abrir con",
+  "Open folder": "Abrir carpeta",
+  "Download again": "Volver a descargar",
+  "Downloading again...": "Volviendo a descargar…",
+  "%1 no longer on disk": "%1 ya no en el disco",
   "System default": "Predeterminada del sistema",
   "Always use this app": "Usar siempre esta aplicación",
   "Backend not ready. Please wait...": "Backend no listo. Espera...",

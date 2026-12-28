@@ -190,6 +190,8 @@ export interface DownloadTask {
   completedAt?: number;
   filePath?: string;
   fileSize?: number;
+  /** Entrada del historial que se vuelve a descargar: se actualiza, no se duplica. */
+  historyId?: number;
   /** Lista de la que procede, si se descargó como parte de una. */
   playlist?: { id: string; title: string; index: number; total: number };
 }
@@ -228,8 +230,12 @@ export interface HistoryEntry {
   isFavorite: boolean;
   createdAt: number;
   completedAt?: number;
+  /** Título de la lista con la que se descargó. */
+  playlistTitle?: string | null;
   /** Calculado al consultar, no se guarda: el archivo puede borrarse por fuera. */
   fileExists?: boolean;
+  /** Calculado al consultar: se está volviendo a descargar. */
+  redownloading?: boolean;
 }
 
 // ─── Configuración ─────────────────────────────────────────────────────────

@@ -6,16 +6,18 @@ import type { AppDatabase } from "./Database.js";
 import type { HistoryEntry } from "../types/index.js";
 import { TaskStatus } from "../types/index.js";
 
+const COLUMNS = `id, task_id as taskId, url, provider, title, author, format, quality, file_path as filePath, file_size as fileSize, duration, thumbnail, status, error, is_favorite as isFavorite, created_at as createdAt, completed_at as completedAt, playlist_title as playlistTitle`;
+
 export class HistoryRepository {
   constructor(private db: AppDatabase) {}
 
   /**
    * Inserta una entrada en el historial.
    */
-  insert(entry: Omit<HistoryEntry, "id">): number {
+  insert(entry: Omit<HistoryEntry, "id">, optionsJson: string | null = null): number {
     const result = this.db.execute(
-      `INSERT INTO history (task_id, url, provider, title, author, format, quality, file_path, file_size, duration, thumbnail, status, error, is_favorite, created_at, completed_at)
-       VALUES (@taskId, @url, @provider, @title, @author, @format, @quality, @filePath, @fileSize, @duration, @thumbnail, @status, @error, @isFavorite, @createdAt, @completedAt)`,
+      `INSERT INTO history (task_id, url, provider, title, author, format, quality, file_path, file_size, duration, thumbnail, status, error, is_favorite, created_at, completed_at, playlist_title, options_json)
+       VALUES (@taskId, @url, @provider, @title, @author, @format, @quality, @filePath, @fileSize, @duration, @thumbnail, @status, @error, @isFavorite, @createdAt, @completedAt, @playlistTitle, @optionsJson)`,
       {
         taskId: entry.task_id || entry.url,
         url: entry.url,
@@ -33,9 +35,49 @@ export class HistoryRepository {
         isFavorite: entry.isFavorite ? 1 : 0,
         createdAt: entry.createdAt || Date.now(),
         completedAt: entry.completedAt || null,
+        playlistTitle: entry.playlistTitle ?? null,
+        optionsJson,
       }
     );
     return Number(result.lastInsertRowid);
+  }
+
+  /**
+   * Refleja una nueva descarga sobre una entrada existente. Conserva el favorito
+   * y, si la descarga no viene de una lista, la lista de origen.
+   */
+  replace(id: number, entry: Omit<HistoryEntry, "id">, optionsJson: string | null = null): void {
+    this.db.execute(
+      `UPDATE history SET task_id = @taskId, url = @url, format = @format, quality = @quality,
+         file_path = @filePath, file_size = @fileSize, created_at = @createdAt, completed_at = @completedAt,
+         playlist_title = COALESCE(@playlistTitle, playlist_title), options_json = @optionsJson
+       WHERE id = @id`,
+      {
+        id,
+        taskId: entry.task_id,
+        url: entry.url,
+        format: entry.format,
+        quality: entry.quality,
+        filePath: entry.filePath,
+        fileSize: entry.fileSize,
+        createdAt: entry.createdAt,
+        completedAt: entry.completedAt ?? null,
+        playlistTitle: entry.playlistTitle ?? null,
+        optionsJson,
+      }
+    );
+  }
+
+  /** Una entrada con las opciones de su descarga, si se guardaron. */
+  getById(id: number): (HistoryEntry & { optionsJson: string | null }) | undefined {
+    return this.db.queryOne(`SELECT ${COLUMNS}, options_json as optionsJson FROM history WHERE id = @id`, { id });
+  }
+
+  findByPath(filePath: string): number | undefined {
+    return this.db.queryOne<{ id: number }>(
+      "SELECT id FROM history WHERE file_path = @filePath ORDER BY created_at DESC LIMIT 1",
+      { filePath }
+    )?.id;
   }
 
   /**
@@ -43,7 +85,7 @@ export class HistoryRepository {
    */
   listAll(limit = 50, offset = 0): HistoryEntry[] {
     return this.db.queryAll<HistoryEntry>(
-      `SELECT id, task_id as taskId, url, provider, title, author, format, quality, file_path as filePath, file_size as fileSize, duration, thumbnail, status, error, is_favorite as isFavorite, created_at as createdAt, completed_at as completedAt
+      `SELECT ${COLUMNS}
        FROM history
        ORDER BY created_at DESC
        LIMIT @limit OFFSET @offset`,
@@ -56,7 +98,7 @@ export class HistoryRepository {
    */
   listFavorites(limit = 50, offset = 0): HistoryEntry[] {
     return this.db.queryAll<HistoryEntry>(
-      `SELECT id, task_id as taskId, url, provider, title, author, format, quality, file_path as filePath, file_size as fileSize, duration, thumbnail, status, error, is_favorite as isFavorite, created_at as createdAt, completed_at as completedAt
+      `SELECT ${COLUMNS}
        FROM history
        WHERE is_favorite = 1
        ORDER BY created_at DESC
@@ -70,7 +112,7 @@ export class HistoryRepository {
    */
   search(query: string, limit = 20): HistoryEntry[] {
     return this.db.queryAll<HistoryEntry>(
-      `SELECT id, task_id as taskId, url, provider, title, author, format, quality, file_path as filePath, file_size as fileSize, duration, thumbnail, status, error, is_favorite as isFavorite, created_at as createdAt, completed_at as completedAt
+      `SELECT ${COLUMNS}
        FROM history
        WHERE title LIKE @query OR url LIKE @query
        ORDER BY created_at DESC

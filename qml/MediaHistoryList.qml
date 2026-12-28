@@ -38,6 +38,51 @@ Item {
     readonly property bool isFavorites: root.mode === "favorites"
     readonly property int count: root.entries.length
 
+    /** Listas desplegadas, por carpeta. */
+    property var expanded: ({})
+
+    /**
+     * Filas a pintar: entradas sueltas y una cabecera por lista, con sus
+     * elementos detrás si está desplegada. Al buscar o en favoritos interesa el
+     * archivo concreto, así que no se agrupa.
+     */
+    readonly property var rows: {
+        if (root.isFavorites || root.query) return root.entries.map(entry => ({ entry }));
+
+        const folderOf = entry => entry.filePath.slice(0, entry.filePath.lastIndexOf("/"));
+        const groups = {};
+        const rows = [];
+        for (const entry of root.entries) {
+            if (!entry.playlistTitle) {
+                rows.push({ entry });
+                continue;
+            }
+            const folder = folderOf(entry);
+            if (!groups[folder]) {
+                groups[folder] = { title: entry.playlistTitle, folder, items: [] };
+                rows.push({ group: groups[folder] });
+            }
+            groups[folder].items.push(entry);
+        }
+
+        // El motor de QML no tiene flatMap.
+        const visibleRows = [];
+        for (const row of rows) {
+            if (!row.group) {
+                visibleRows.push(row);
+                continue;
+            }
+            const { title, folder, items } = row.group;
+            const missing = items.filter(entry => entry.fileExists === false).length;
+            visibleRows.push({ group: { title, folder, count: items.length, missing } });
+            if (!root.expanded[folder]) continue;
+            // Los archivos van numerados: por ruta quedan en el orden de la lista.
+            items.sort((a, b) => a.filePath < b.filePath ? -1 : 1);
+            for (const entry of items) visibleRows.push({ entry, nested: true });
+        }
+        return visibleRows;
+    }
+
     /** Umbral por debajo del cual se lista todo en lugar de buscar. */
     readonly property int minSearchLength: 3
     readonly property string query: root.searchText.trim().length >= root.minSearchLength ? root.searchText.trim() : ""
@@ -59,7 +104,7 @@ Item {
         const requestedQuery = root.query;
         const request = requestedQuery
             ? MediaDownloaderIPC.searchHistory(requestedQuery)
-            : MediaDownloaderIPC.listHistory(100);
+            : MediaDownloaderIPC.listHistory(500);
 
         request
             .then((entries) => {
@@ -104,6 +149,20 @@ Item {
         onTriggered: root.refresh()
     }
 
+    function toggleGroup(folder) {
+        // Cambiar el modelo devuelve la lista al principio.
+        const position = historyView.contentY;
+        root.expanded = Object.assign({}, root.expanded, { [folder]: !root.expanded[folder] });
+        historyView.forceLayout();
+        historyView.contentY = Math.min(position, Math.max(0, historyView.contentHeight - historyView.height));
+    }
+
+    function redownload(entryId) {
+        MediaDownloaderIPC.redownload(entryId)
+            .then(() => root.refresh())
+            .catch(err => MediaDownloaderIPC.addLog(err.message, "error"));
+    }
+
     function deleteEntry(entryId) {
         MediaDownloaderIPC.deleteHistory(entryId)
             .then(() => root.refresh())
@@ -144,20 +203,45 @@ Item {
         }
 
         ListView {
+            id: historyView
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 4
             clip: true
 
-            model: root.entries
-            delegate: HistoryItem {
+            model: root.rows
+            delegate: Loader {
+                id: rowLoader
                 required property var modelData
                 width: ListView.view.width
-                entry: modelData
-                handleDelete: function(entryId) { root.deleteEntry(entryId); }
-                handleFavorite: function(entryId) { root.toggleFavorite(entryId); }
-                handleOpen: function(entry) { root.openEntry(entry); }
-                handleOpenWith: function(entry) { appPicker.show(entry); }
+                height: 50
+                sourceComponent: modelData.group ? groupComponent : entryComponent
+
+                Component {
+                    id: groupComponent
+                    HistoryGroupRow {
+                        group: rowLoader.modelData.group
+                        expanded: root.expanded[group.folder] === true
+                        onToggled: root.toggleGroup(group.folder)
+                        onOpenFolder: Quickshell.execDetached(["gio", "open", group.folder])
+                    }
+                }
+
+                Component {
+                    id: entryComponent
+                    Item {
+                        HistoryItem {
+                            anchors.fill: parent
+                            anchors.leftMargin: rowLoader.modelData.nested ? 16 : 0
+                            entry: rowLoader.modelData.entry
+                            handleDelete: function(entryId) { root.deleteEntry(entryId); }
+                            handleFavorite: function(entryId) { root.toggleFavorite(entryId); }
+                            handleOpen: function(entry) { root.openEntry(entry); }
+                            handleOpenWith: function(entry) { appPicker.show(entry); }
+                            handleRedownload: function(entryId) { root.redownload(entryId); }
+                        }
+                    }
+                }
             }
 
             DownloadEmptyState {
@@ -337,6 +421,8 @@ Item {
         property var handleFavorite: null
         property var handleOpen: null
         property var handleOpenWith: null
+        property var handleRedownload: null
+        readonly property bool redownloading: historyItemRoot.entry?.redownloading === true
         readonly property bool missing: historyItemRoot.entry?.fileExists === false
 
         height: 50
@@ -389,9 +475,9 @@ Item {
                 StyledText {
                     Layout.fillWidth: true
                     visible: historyItemRoot.missing
-                    text: Translation.tr("No longer on disk")
+                    text: historyItemRoot.redownloading ? Translation.tr("Downloading again...") : Translation.tr("No longer on disk")
                     font.pixelSize: 10
-                    color: Appearance.colors.colError
+                    color: historyItemRoot.redownloading ? Appearance.colors.colPrimary : Appearance.colors.colError
                     elide: Text.ElideRight
                 }
 
@@ -401,6 +487,31 @@ Item {
                     font.pixelSize: 10
                     color: Appearance.colors.colOnLayer0
                     opacity: 0.5
+                }
+            }
+
+            RippleButton {
+                visible: historyItemRoot.missing && !historyItemRoot.redownloading
+                Layout.preferredWidth: 28
+                Layout.preferredHeight: 28
+                buttonRadius: height / 2
+                buttonColor: "transparent"
+
+                MaterialSymbol {
+                    anchors.centerIn: parent
+                    text: "download"
+                    iconSize: 16
+                    color: Appearance.colors.colPrimary
+                }
+
+                onClicked: {
+                    if (historyItemRoot.handleRedownload && historyItemRoot.entry) {
+                        historyItemRoot.handleRedownload(historyItemRoot.entry.id);
+                    }
+                }
+
+                StyledToolTip {
+                    text: Translation.tr("Download again")
                 }
             }
 

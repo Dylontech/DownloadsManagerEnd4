@@ -141,8 +141,9 @@ línea que no empezara por `{` (heartbeat `HEARTBEAT`, trazas de yt-dlp).
 | Descargas | `download.cancel` / `download.remove` `{taskId}` | Mata / elimina tarea de la cola |
 | Descargas | `download.list` `{status?}` | Tareas con progreso y reintentos | ✅ (UI) |
 | Descargas | `download.get` `{taskId}` | Detalle de una tarea |
-| Historial | `history.list` / `history.favorites` `{limit, offset}` | Historial y favoritos (SQLite); `fileExists` indica si el archivo sigue en el disco | ✅ (UI) |
+| Historial | `history.list` / `history.favorites` `{limit, offset}` | Historial y favoritos (SQLite); `fileExists` indica si el archivo sigue en el disco, `redownloading` si se está volviendo a bajar y `playlistTitle` la lista de origen | ✅ (UI) |
 | Historial | `history.search` `{query}` | Búsqueda en historial |
+| Historial | `history.redownload` `{id}` | Vuelve a descargar una entrada con sus opciones; al terminar actualiza esa misma entrada |
 | Historial | `history.toggleFavorite` / `history.delete` / `history.clear` | Mantenimiento del historial |
 | Historial | `history.count` | Número de entradas | ✅ |
 | Config | `config.get` `{key?}` | Config completa o una clave | ✅ |

@@ -4,13 +4,14 @@
 
 import { existsSync } from "node:fs";
 import { HistoryRepository } from "../db/HistoryRepository.js";
-import type { HistoryEntry, DownloadTask } from "../types/index.js";
+import type { HistoryEntry, DownloadOptions, DownloadTask } from "../types/index.js";
 
 export class HistoryService {
   constructor(private historyRepo: HistoryRepository) {}
 
   /**
-   * Registra una descarga completada en el historial.
+   * Registra una descarga completada en el historial. Si el archivo ya tenía
+   * una entrada (o se volvió a descargar desde ella), se actualiza esa.
    */
   recordDownload(task: DownloadTask): number {
     const entry: Omit<HistoryEntry, "id"> = {
@@ -30,9 +31,27 @@ export class HistoryService {
       isFavorite: false,
       createdAt: task.createdAt,
       completedAt: task.completedAt,
+      playlistTitle: task.playlist?.title,
     };
+    const options = JSON.stringify(task.options);
 
-    return this.historyRepo.insert(entry);
+    const existing = task.historyId !== undefined && this.historyRepo.getById(task.historyId)
+      ? task.historyId
+      : entry.filePath ? this.historyRepo.findByPath(entry.filePath) : undefined;
+    if (existing === undefined) return this.historyRepo.insert(entry, options);
+    this.historyRepo.replace(existing, entry, options);
+    return existing;
+  }
+
+  /**
+   * Entrada y opciones con las que se descargó. Las entradas antiguas no las
+   * guardaban: `options` es undefined.
+   */
+  getForRedownload(id: number): { entry: HistoryEntry; options?: DownloadOptions } | undefined {
+    const found = this.historyRepo.getById(id);
+    if (!found) return undefined;
+    const { optionsJson, ...entry } = found;
+    return { entry, options: optionsJson ? JSON.parse(optionsJson) : undefined };
   }
 
   /**

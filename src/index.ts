@@ -8,7 +8,7 @@
 // ============================================================================
 
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { existsSync, mkdirSync } from "node:fs";
 import process from "node:process";
 import { JsonRpcServer } from "./ipc/JsonRpcServer.js";
@@ -24,7 +24,7 @@ import { HistoryService } from "./services/HistoryService.js";
 import { ConfigService } from "./services/ConfigService.js";
 import { createAllProviders } from "./providers/index.js";
 import { notify } from "./utils/notify.js";
-import { AudioFormat, ProviderCapability, TaskStatus, VideoFormat, type DownloadOptions, type DownloadTask, type PlaylistEntry } from "./types/index.js";
+import { AudioFormat, ProviderCapability, TaskStatus, VideoFormat, type DownloadOptions, type DownloadTask, type HistoryEntry, type PlaylistEntry } from "./types/index.js";
 
 // ─── Configuración Global ──────────────────────────────────────────────────
 
@@ -487,19 +487,38 @@ async function main(): Promise<void> {
 
   // ─── Historial ───────────────────────────────────────────────────────────
 
+  const withQueueState = (entries: HistoryEntry[]): HistoryEntry[] => {
+    const active = downloadManager.redownloading();
+    return entries.map((entry) => ({ ...entry, redownloading: active.has(entry.id) }));
+  };
+
+  server.on("history.redownload", (params: { id: number }) => {
+    const found = historyService.getForRedownload(params.id);
+    if (!found) throw new Error("La entrada ya no está en el historial");
+    const { entry } = found;
+    const options = found.options ?? resolveOptions({
+      url: entry.url,
+      format: entry.format,
+      quality: entry.quality,
+      extractAudio: (Object.values(AudioFormat) as string[]).includes(entry.format),
+      outputPath: entry.filePath ? dirname(entry.filePath) : undefined,
+    });
+    return { taskId: downloadManager.redownload(entry, options).id };
+  }, "Download a history entry again");
+
   server.on("history.list", (params?: { limit?: number; offset?: number }) => {
     const p = params as { limit?: number; offset?: number } | undefined;
-    return historyService.listRecent(p?.limit ?? 50, p?.offset ?? 0);
+    return withQueueState(historyService.listRecent(p?.limit ?? 50, p?.offset ?? 0));
   }, "List download history");
 
   server.on("history.favorites", (params?: { limit?: number; offset?: number }) => {
     const p = params as { limit?: number; offset?: number } | undefined;
-    return historyService.listFavorites(p?.limit ?? 50, p?.offset ?? 0);
+    return withQueueState(historyService.listFavorites(p?.limit ?? 50, p?.offset ?? 0));
   }, "List favorite downloads");
 
   server.on("history.search", (params: { query: string }) => {
     const { query } = params as { query: string };
-    return historyService.search(query);
+    return withQueueState(historyService.search(query));
   }, "Search history");
 
   server.on("history.toggleFavorite", (params: { id: number }) => {

@@ -8,7 +8,7 @@ Baja vídeo y audio de **8 plataformas** sin salir de tu escritorio:
 backend demonio en Node.js, interfaz nativa en QML, IPC por socket Unix
 y cola persistente en SQLite.
 
-[![Versión](https://img.shields.io/badge/versi%C3%B3n-1.1.0-4c8bf5?style=flat-square)](#)
+[![Versión](https://img.shields.io/badge/versi%C3%B3n-1.2.0-4c8bf5?style=flat-square)](#)
 [![Licencia](https://img.shields.io/badge/licencia-MIT-3da639?style=flat-square)](LICENSE)
 [![Node.js](https://img.shields.io/badge/node-%E2%89%A5%2018-339933?style=flat-square&logo=nodedotjs&logoColor=white)](#-requisitos)
 [![yt-dlp](https://img.shields.io/badge/yt--dlp-2024%2B-ff0000?style=flat-square&logo=youtube&logoColor=white)](#-requisitos)
@@ -60,6 +60,7 @@ y cola persistente en SQLite.
 | | |
 |---|---|
 | 🎥 **8 plataformas** | YouTube, Twitch, TikTok, Instagram, Twitter/X, Vimeo, SoundCloud y Bandcamp |
+| 📃 **Listas y canales** | Elige con casillas qué elementos bajar; cada lista se guarda en su carpeta, numerada |
 | 🎵 **Solo audio** | MP3, FLAC, AAC, OPUS, OGG y WAV |
 | 📊 **Selector de calidad** | Desde 144p hasta 2160p (4K) |
 | 📝 **Subtítulos** | Descarga e incrustación automática |
@@ -70,7 +71,9 @@ y cola persistente en SQLite.
 
 - 📦 **Cola de descargas** con control de concurrencia y reintentos automáticos
 - ⏸️ **Pausar / reanudar** descargas en caliente (`SIGSTOP` / `SIGCONT`)
-- 📜 **Historial** completo con buscador
+- 📜 **Historial** con buscador, agrupado por lista de reproducción
+- ▶️ **Abrir con** la aplicación que prefieras, recordada por separado para vídeo y audio
+- 🔍 **Detección de archivos borrados**, con un botón para volver a descargarlos
 - ⭐ **Favoritos** para marcar tus descargas importantes
 - ⚙️ **Configuración persistente**: ruta, formato, calidad, concurrencia
 
@@ -89,8 +92,9 @@ y cola persistente en SQLite.
 
 ## 📸 Capturas
 
-> 🚧 *Pendiente.* Si quieres colaborar, sube capturas del widget, del panel y del
-> modo flotante a `docs/capturas/` y enlázalas aquí.
+| Elegir elementos de una lista | Historial agrupado |
+|:---:|:---:|
+| <img src="docs/capturas/playlist.png" alt="Panel con las casillas de una lista de reproducción" width="380"> | <img src="docs/capturas/historial.png" alt="Historial con una lista desplegada y archivos que ya no están en el disco" width="380"> |
 
 ---
 
@@ -102,6 +106,9 @@ y cola persistente en SQLite.
 | **npm** | — | `sudo pacman -S npm` |
 | **yt-dlp** | 2024.0+ | `sudo pacman -S yt-dlp` |
 | **QuickShell** | última | [Illogical-Impulse/Quickshell](https://github.com/Illogical-Impulse/Quickshell) |
+| **GLib y GTK 3** | — | `sudo pacman -S glib2 gtk3` *(para abrir archivos: `gio` y `gtk-launch`)* |
+| **python-mutagen** | — | `sudo pacman -S python-mutagen` *(opcional: miniaturas en FLAC, OPUS y OGG)* |
+| **python-curl_cffi** | — | `sudo pacman -S python-curl_cffi` *(opcional: yt-dlp lo necesita en algunos servicios, como Bandcamp)* |
 | **TypeScript** | 5.0+ | `npm install -g typescript` *(solo desarrollo)* |
 
 > 💡 **Nota**: QuickShell (Illogical‑Impulse) es un fork de
@@ -228,6 +235,7 @@ touch ~/.config/quickshell/ii/shell.qml
 2. **Pega un enlace** en el campo de URL y pulsa la flecha o `Enter` para analizarlo
 3. **Selecciona formato y calidad** en los menús desplegables
 4. **Descarga** — el archivo se guarda en `~/Descargas/MediaDownloadCenter`
+5. **Ábrelo** desde el historial pulsando su fila
 
 ### Listas de reproducción
 
@@ -243,7 +251,7 @@ Si pegas un vídeo de YouTube que pertenece a una lista, se analiza solo el víd
 | Pestaña | Función |
 |---------|---------|
 | **Cola** | Descargas en progreso, pausadas y en cola |
-| **Historial** | Todas las descargas completadas, con buscador. Pulsa una fila para abrir el archivo, o «Abrir con» para elegir la aplicación (y recordarla, por separado para vídeo y audio). Avisa si el archivo ya no está en el disco |
+| **Historial** | Todas las descargas completadas, con buscador. Pulsa una fila para abrir el archivo, o «Abrir con» para elegir la aplicación (y recordarla, por separado para vídeo y audio). Las listas aparecen plegadas en una sola fila, con un botón para abrir su carpeta. Si un archivo ya no está en el disco, avisa y permite volver a descargarlo con las mismas opciones |
 | **Favoritos** | Descargas marcadas como favoritas |
 | **Ajustes** | Ruta de destino, concurrencia, miniaturas, subtítulos y cookies (anti‑bot) |
 | **Registros** | Mensajes de conexión y errores |
@@ -540,7 +548,7 @@ sequenceDiagram
 | **Proveedores** | `providers.list`, `providers.detect` |
 | **Medios** | `media.info`, `media.formats`, `media.subtitles` |
 | **Descargas** | `download.start`, `download.startPlaylist`, `download.cancelPlaylist`, `download.pause`, `download.resume`, `download.cancel`, `download.remove`, `download.list`, `download.get` |
-| **Historial** | `history.list`, `history.favorites`, `history.search`, `history.toggleFavorite`, `history.delete`, `history.clear`, `history.count` |
+| **Historial** | `history.list`, `history.favorites`, `history.search`, `history.toggleFavorite`, `history.redownload`, `history.delete`, `history.clear`, `history.count` |
 | **Configuración** | `config.get`, `config.set`, `config.reset` |
 
 **Notificaciones** (backend → UI): `server.ready`, `server.shutdown`,
@@ -596,6 +604,7 @@ node dist/index.js --daemon --socket "${XDG_RUNTIME_DIR}/media-download-center.s
 │   ├── DownloadEmptyState.qml     # Indicaciones cuando no hay contenido
 │   ├── MediaActiveList.qml        # Cola activa (compartida)
 │   ├── MediaHistoryList.qml       # Historial/favoritos (compartida)
+│   ├── HistoryGroupRow.qml        # Cabecera de una lista en el historial
 │   ├── DownloadProgressCard.qml   # Tarjeta de progreso
 │   ├── FormatSelector.qml         # Selector de formato/calidad
 │   ├── PlaylistSelector.qml       # Casillas para elegir de una lista

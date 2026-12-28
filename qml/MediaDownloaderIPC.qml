@@ -419,6 +419,10 @@ Singleton {
         return root.sendRequest("history.delete", { id: entryId });
     }
 
+    function redownload(entryId) {
+        return root.sendRequest("history.redownload", { id: entryId });
+    }
+
     function clearHistory() {
         return root.sendRequest("history.clear");
     }
